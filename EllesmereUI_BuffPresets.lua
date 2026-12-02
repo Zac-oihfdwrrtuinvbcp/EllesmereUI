@@ -92,6 +92,10 @@ local function ForeverCatalogue()
                 -- Riptide (ranks 1 to 3; the heal over time lands under the rank's
                 -- own id)
                 [408521] = { class = "SHAMAN", alts = { 1239242, 1239243 } },
+                -- Light's Vigil (the cast is a dummy; the buff lands as 1310909 /
+                -- 1311593 / 1311597 for ranks 1 to 3)
+                [1310909] = { class = "PALADIN", alts = { 1311593, 1311597 } },
+                [1328548] = { class = "PALADIN" },  -- Oath of Light
             },
             offensive = {
                 [1719] = { class = "WARRIOR" },  -- Recklessness
@@ -604,7 +608,9 @@ if EllesmereUI.IS_FOREVER == true then
             amounts = { [14752] = 17, [14818] = 23, [14819] = 33, [16875] = 40, [27841] = 40, [27681] = 40 },
             -- Spirit regenerates mana: mana users only.
             beneficiaries = MANA_USERS },
-        -- Only these four apply the resistance; same-named potions are absorbs.
+        -- The four spells that give the resistance (the potions' shadow absorbs
+        -- are left out of ids). Presence is read by name, so a potion's absorb
+        -- of the same name still reads as this buff: a known limit.
         shadowprot = { names = { 976, 27683 },
             single = { 976, 10957, 10958 }, group = { 27683 },
             ids = { 976, 10957, 10958, 27683 } },
