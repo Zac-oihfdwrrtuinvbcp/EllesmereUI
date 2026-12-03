@@ -301,7 +301,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 and not EllesmereUI.BlizzStyle.Get("unitframes") then
                 mode = ns.UF_ClassFallback(curSettings)
             end
-            local isBarOverlay = ns.UF_IsPortraitBarOverlay and ns.UF_IsPortraitBarOverlay(curSettings, unitKey) or false
+            local isBarOverlay = ns.UF_IsPortraitBarOverlay(curSettings, unitKey)
             local ovOp = curSettings.portraitOverlayOpacity or 25
             local ovZ = curSettings.portraitOverlayOffsetZ or 0
             local style = curSettings.classThemeStyle or "modern"
@@ -2378,7 +2378,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
 
         -- Reposition name and health text based on settings
         side = s.portraitSide or unitSide[unitKey] or "left"
-        local pvPStyle = ns.UF_EffectivePortraitStyle and ns.UF_EffectivePortraitStyle(s, unitKey)
+        local pvPStyle = ns.UF_EffectivePortraitStyle(s, unitKey)
             or (s.portraitStyle or db.profile.portraitStyle or "attached")
         local sp = hasPortraitSupport
                and pvPStyle ~= "none"
@@ -2714,8 +2714,16 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 pvVeil:SetAllPoints(healthFill)
                 local curTexKey2 = ns.ResolveHealthBarTextureKey(s, isMini and ds or nil)
                 local curTexPath2 = (ns.healthBarTextures or {})[curTexKey2]
-                PV_FillColor(pvVeil._tex, curTexPath2, uHR, uHG, uHB, (not isDark) and s.gradientEnabled, s.gradientColor, s.gradientDir, 1)
-                pvVeil:SetAlpha(1 - ((s.portraitOverlayOpacity or 25) / 100))
+                PV_FillColor(pvVeil._tex, curTexPath2, uHR, uHG, uHB, (not isDark) and s.gradientEnabled, s.gradientColor, s.gradientDir, 1, s.gradientEndMode)
+                -- As live (UF_SyncPortraitVeil): Fill Opacity splits between veil and fill.
+                local pvV = (1 - ((s.portraitOverlayOpacity or 25) / 100)) * hFillA
+                pvVeil:SetAlpha(pvV)
+                if healthFill then
+                    local pvF = (pvV < 1) and (1 - (1 - hFillA) / (1 - pvV)) or 1
+                    -- A Gradient fill already carries hFillA in its endpoints.
+                    if (not isDark) and s.gradientEnabled then pvF = (hFillA > 0) and pvF / hFillA or 0 end
+                    healthFill:SetAlpha(pvF)
+                end
                 pvVeil:Show()
 
                 local pvCov = health._pvPortraitCover
@@ -2749,12 +2757,18 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     end
                 end
                 if tbPath then
+                    -- Flat, as the preview's own Textured Background layer is.
                     pvCov._tex:SetTexture(tbPath)
-                    pvCov._tex:SetVertexColor(uBgR, uBgG, uBgB, 1)
+                    EllesmereUI.Gradient.Forget(pvCov._tex)
+                    EllesmereUI.Gradient.Flat(pvCov._tex, uBgR, uBgG, uBgB, 1)
                     pvCov._tex:SetAlpha(hBgA)
                     if health._euiBgTex then health._euiBgTex:Hide() end
                 else
-                    pvCov._tex:SetColorTexture(uBgR, uBgG, uBgB, 1)
+                    -- The background's own painter: its Gradient as live (white
+                    -- first: a textured paint before left its tint on the texture).
+                    pvCov._tex:SetVertexColor(1, 1, 1, 1)
+                    EllesmereUI.Gradient.Forget(pvCov._tex)
+                    ns.UF_PaintHealthBg(pvCov._tex, (not isDark) and s or nil, uBgR, uBgG, uBgB)
                     pvCov._tex:SetAlpha(hBgA)
                 end
                 pvCov:Show()
