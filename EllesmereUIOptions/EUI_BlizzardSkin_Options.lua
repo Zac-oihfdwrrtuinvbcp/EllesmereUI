@@ -119,6 +119,11 @@ function Look.EDR_BorderColor(p, r, g, b, a)
     c.r, c.g, c.b, c.a = r, g, b, a
 end
 function Look.EDR_Texture(p, v) p.barTexture = v end
+-- The Chat Bubbles settings table t (profile.chatBubbles): Corner Radius (0 =
+-- square), Border (0-4) and the border color.
+function Look.CB_Radius(t, v) t.cornerRadius = v end
+function Look.CB_BorderSize(t, v) t.borderSize = v end
+function Look.CB_BorderColor(t, r, g, b, a) t.borderColor = { r = r, g = g, b = b, a = a } end
 
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
@@ -895,7 +900,7 @@ initFrame:SetScript("OnEvent", function(self)
             local labelLoc = EllesmereUI.L(label)
             EllesmereUI._RegisterSearchEntry(label, labelLoc ~= label and labelLoc or nil,
                 table.concat(words, " "), EllesmereUI._buildingModule, EllesmereUI._buildingPage,
-                parent._currentSection and parent._currentSection._sectionName)
+                EllesmereUI._SearchSection(parent))
         end
         local ttExtrasRow
         ttExtrasRow, h = W:DualRow(parent, y,
@@ -4803,6 +4808,13 @@ initFrame:SetScript("OnEvent", function(self)
             db[key] = v
             CBM.RefreshStyle()
         end
+        -- The same through a Look.CB_* pick, which the Appearance adapter calls too.
+        local function CBLook(pick, ...)
+            local db = BBDB()
+            if not db then return end
+            pick(db, ...)
+            CBM.RefreshStyle()
+        end
         local function CBColor(key)
             local c = CBVal(key)
             if not c then return 1, 1, 1, 1 end
@@ -4923,7 +4935,7 @@ initFrame:SetScript("OnEvent", function(self)
               disabled = Off, disabledTooltip = GATE_REQ },
             { type="slider", text="Border", min=0, max=4, step=1,
               getValue=function() return CBVal("borderSize") end,
-              setValue=function(v) CBSetStyle("borderSize", v) end,
+              setValue=function(v) CBLook(Look.CB_BorderSize, v) end,
               disabled = Off, disabledTooltip = GATE_REQ });  y = y - h
 
         do
@@ -4952,6 +4964,12 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
         end
+        -- Corner Radius (cornerRadius, 0 = square): the cog beside Border, built before the
+        -- swatch so the swatch lands to its left.
+        EllesmereUI.BuildInlineCog(fontBorderRow._rightRegion, EllesmereUI.AuraRadiusCogCfg(nil,
+            function() return tonumber(CBVal("cornerRadius")) or 0 end,
+            function(v) CBLook(Look.CB_Radius, v) end,
+            Off, GATE_REQ, "enabled"))
         if not EllesmereUI._prebuilding then
             -- BuildInlineSwatches, not a hand-rolled BuildColorSwatch: it is the house form for
             -- a swatch riding on a control half. It anchors through PP.Point, registers the
@@ -4970,7 +4988,7 @@ initFrame:SetScript("OnEvent", function(self)
 
             EllesmereUI.BuildInlineSwatches(fontBorderRow._rightRegion, {
                 { getValue = function() return CBColor("borderColor") end,
-                  setValue = function(r, g, b, a) CBSetStyle("borderColor", { r=r, g=g, b=b, a=a }) end,
+                  setValue = function(r, g, b, a) CBLook(Look.CB_BorderColor, r, g, b, a) end,
                   hasAlpha = true },
             }, { disabled = Off, disabledTooltip = GATE_REQ })
         end
