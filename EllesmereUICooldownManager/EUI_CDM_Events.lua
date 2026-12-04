@@ -15,7 +15,6 @@ local ECME, _cdmViewerNames = I.ECME, I._cdmViewerNames
 local _ecmeFC, _maxChargeCount = I._ecmeFC, I._maxChargeCount
 local _multiChargeSpells, CheckSpecChange = I._multiChargeSpells, I.CheckSpecChange
 local OnProcGlowEvent = I.OnProcGlowEvent
-local BLIZZ_CDM_FRAMES_SECONDARY = I.BLIZZ_CDM_FRAMES_SECONDARY
 local HideBlizzardCDM, RestoreBlizzardBuffFrame = I.HideBlizzardCDM, I.RestoreBlizzardBuffFrame
 local BuildAllCDMBars, UpdateCDMKeybinds = I.BuildAllCDMBars, I.UpdateCDMKeybinds
 local _CDMApplyVisibility, RequestUpdate = I._CDMApplyVisibility, I.RequestUpdate
@@ -225,6 +224,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
         -- is armed on the base id and never re-polls for the override.
         -- Payload here is (baseSpellID, overrideSpellID).
         ns.ResyncCdmRange(unit, updateInfo)
+        if ns.CDMOwnCooldowns then ns.CDMOwnRefreshIcons() end
         return
     end
     if event == "COMBAT_LOG_EVENT_UNFILTERED" then
@@ -384,9 +384,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
         -- Flush a secondary buff-viewer park that was blocked during combat
         if event == "PLAYER_REGEN_ENABLED" and ns._secondaryParkPending then
             ns._secondaryParkPending = nil
-            local sv = _G[BLIZZ_CDM_FRAMES_SECONDARY.buffs]
-            local svc = sv and _ecmeFC[sv]
-            if svc and svc.hidden then ns.ParkSecondaryBuffViewer(sv) end
+            ns.ReparkHiddenViewers()
         end
         -- Flush deferred roster reanchor that was blocked during combat
         if event == "PLAYER_REGEN_ENABLED" and _rosterRebuildPending then

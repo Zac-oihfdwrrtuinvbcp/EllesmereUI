@@ -544,7 +544,7 @@ local function CollectAndReanchor()
                         --  Default bar = the viewer this frame came from.
                         -------------------------------------------------------
                         local cdID = frame.cooldownID
-                        local barKey = ResolveCDIDToBar(cdID, defaultBarKey)
+                        local barKey = not ns.CDMOwnCooldowns and ResolveCDIDToBar(cdID, defaultBarKey) or nil
                         if barKey then
                             local bd = barDataByKey[barKey]
                             if bd and bd.barType ~= "buffs" and not bd.isGhostBar then
@@ -1251,7 +1251,7 @@ local function CollectAndReanchor()
     for _, flist in pairs(cdFrames) do
         for _, f in ipairs(flist) do
             local fc = _ecmeFC[f]
-            if fc then
+            if fc and not (ns.CDMOwnCooldowns and fc.isHostedBuff) then
                 local fSid = fc.spellID
                 if fSid then _globalClaimSet[fSid] = true end
                 if fc.baseSpellID then _globalClaimSet[fc.baseSpellID] = true end
@@ -1482,7 +1482,7 @@ local function CollectAndReanchor()
                             -- reseed listed for such a row (sd.nativeItems) is that
                             -- row's slot alone: with the row gone it shows nothing,
                             -- never the preset's own icon.
-                            local nativeOnly = sd and sd.nativeItems and sd.nativeItems[sid]
+                            local nativeOnly = not ns.CDMOwnCooldowns and sd and sd.nativeItems and sd.nativeItems[sid]
                             local f = not _globalClaimSet[sid] and not nativeOnly
                                 and not (slotEquippedItems and slotEquippedItems[itemID])
                                 and not ns._HealthstoneHiddenByPact(itemID)
@@ -1554,13 +1554,14 @@ local function CollectAndReanchor()
                             end
                             if not hasClaim then
                                 local isRacial = ns._myRacialsSet and ns._myRacialsSet[sid]
-                                local isCustomSpell = sd and sd.customSpellIDs and sd.customSpellIDs[sid]
+                                local isCustomSpell = ns.CDMOwnCooldowns
+                                    or (sd and sd.customSpellIDs and sd.customSpellIDs[sid])
                                 -- WoW Forever: the highest rank of a typed spell this
                                 -- character knows, when that is not the typed rank.
                                 local liveSID
                                 -- Keep saved placement, but do not inject an unlearned talent.
                                 if isCustomSpell then
-                                    local inBook = ns.IsSpellInPlayerBook(sid, false)
+                                    local inBook = ns.IsSpellInPlayerBook(sid, ns.CDMOwnCooldowns == true)
                                     isCustomSpell = inBook
                                         or C_SpellBook.IsSpellKnownOrInSpellBook(sid, Enum.SpellBookSpellBank.Pet, false)
                                     -- A typed ID stands for every rank of its spell
@@ -1612,7 +1613,13 @@ local function CollectAndReanchor()
                                         cd:SetAllPoints(); cd:SetDrawEdge(false); cd:SetDrawBling(false)
                                         cd:SetHideCountdownNumbers(true)
                                         cd:SetScript("OnCooldownDone", function()
-                                            if f._tex then f._tex:SetDesaturation(0) end
+                                            -- A re-push (cooldown reduction) also ends the old timer.
+                                            local ci = C_Spell.GetSpellCooldown(f._rankSID or sid)
+                                            if ci and ci.isActive and not ci.isOnGCD then return end
+                                            if f._tex then
+                                                f._tex:SetDesaturation(0)
+                                                f._lastDesatVal = 0
+                                            end
                                         end)
                                         f.Cooldown = cd; f._cooldown = cd
                                         f._isRacialFrame = isRacial or nil

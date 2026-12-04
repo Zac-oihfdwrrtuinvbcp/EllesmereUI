@@ -255,6 +255,9 @@ do
     local R = Enum.ScriptObjectAccessRestriction
     local restrictable = R ~= nil and R.DenyTaintedAccessWhenCooldownsAreSecret ~= nil
     ns.CDMItemsRestrictable = restrictable
+    -- Essential/Utility cooldowns drawn by our own frames (custom-spell path);
+    -- Blizzard's items stay in their parked viewers and are never touched.
+    ns.CDMOwnCooldowns = true
     function ns.CDMItemsLocked()
         if not restrictable then return false end
         return C_Secrets.ShouldCooldownsBeSecret() or C_Secrets.ShouldAurasBeSecret()

@@ -955,6 +955,21 @@ local function ApplyItemQualityPip(f, itemID, on)
     holder:Show()
 end
 
+-- Own-frame cooldowns: follow the spell's current icon (override forms).
+function ns.CDMOwnRefreshIcons()
+    for _, f in pairs(_presetFrames) do
+        if f._isCustomSpellFrame and not f._isCustomBuffFrame and f._tex and f:IsShown() then
+            local sid = f._rankSID or f._cachedPresetSID
+            if not sid then
+                local m = f._pfKey and f._pfKey:match(":(%d+)$")
+                sid = m and tonumber(m)
+            end
+            local icon = sid and C_Spell.GetSpellTexture(sid)
+            if icon then f._tex:SetTexture(icon) end
+        end
+    end
+end
+
 I._AC, I._injectedCustomBuffFrames, I._pcActive = _AC, _injectedCustomBuffFrames, _pcActive
 I._presetFrames, I._RegisterPresetLive = _presetFrames, _RegisterPresetLive
 I.ApplyItemQualityPip = ApplyItemQualityPip

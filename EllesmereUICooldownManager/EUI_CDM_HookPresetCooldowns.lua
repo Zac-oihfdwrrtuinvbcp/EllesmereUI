@@ -593,6 +593,13 @@ local function ProcessPresetCooldowns()
                         f._lastOnRealCD = onRealCD
                         f._cdPushArm = true
                         textArm = true
+                        -- Re-run the swipe color hook (Hide Active State and
+                        -- Suppress GCD decide the alpha from the cooldown state).
+                        if f._cooldown then
+                            local fcS = _ecmeFC[f]
+                            local bdS = fcS and fcS.barKey and barDataByKey[fcS.barKey]
+                            f._cooldown:SetSwipeColor(0, 0, 0, (bdS and bdS.swipeAlpha) or 0.7)
+                        end
                     end
                     if f._cdPushArm then
                         f._cdPushArm = false
@@ -1070,15 +1077,19 @@ _racialCdListener:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             local sid, base = a1, a2
             local named = _PlainNum(sid)
             local baseOk = named and _PlainNum(base)
+            local namedHit
             for f in pairs(_pcActive) do
                 if not f._isItemPresetFrame then
                     local fsid = f._cachedPresetSID
                     if not named or not fsid or fsid == sid
                        or (baseOk and fsid == base) then
                         f._cdPushArm = true
+                        if named and fsid then namedHit = true end
                     end
                 end
             end
+            -- A named change (reset, reduction) skips the 1 Hz drain cap.
+            if namedHit and ns.CDMOwnCooldowns then ns._pcLast = 0 end
         elseif event == "SPELL_UPDATE_CHARGES" then
             -- Same discrimination for charge movement (charge customs).
             local sid = a1

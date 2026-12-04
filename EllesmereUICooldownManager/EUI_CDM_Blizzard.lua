@@ -38,6 +38,24 @@ local BLIZZ_CDM_FRAMES_SECONDARY = {
     buffs = "BuffBarCooldownViewer",
 }
 
+-- Viewers parked off screen while our CDM is on: the buff-bar viewer always,
+-- Essential/Utility when our own frames draw their cooldowns.
+local function IsParkedViewer(frameName)
+    if frameName == BLIZZ_CDM_FRAMES_SECONDARY.buffs then return true end
+    return ns.CDMOwnCooldowns == true
+        and (frameName == BLIZZ_CDM_FRAMES.cooldowns or frameName == BLIZZ_CDM_FRAMES.utility)
+end
+local PARKABLE_VIEWERS = { BLIZZ_CDM_FRAMES_SECONDARY.buffs, BLIZZ_CDM_FRAMES.cooldowns, BLIZZ_CDM_FRAMES.utility }
+
+function ns.ReparkHiddenViewers()
+    for i = 1, #PARKABLE_VIEWERS do
+        local name = PARKABLE_VIEWERS[i]
+        local frame = IsParkedViewer(name) and _G[name]
+        local fc = frame and _ecmeFC[frame]
+        if fc and fc.hidden then ns.ParkSecondaryBuffViewer(frame) end
+    end
+end
+
 -- CDM category numbers per bar key (for C_CooldownViewer API)
 local CDM_BAR_CATEGORIES = {
     cooldowns = { 0, 1 },    -- Essential + Utility
@@ -421,8 +439,8 @@ end
 -- Blizzard's bars back on screen. This closes the loop from the other end: read where the
 -- viewer actually IS and re-park. Position ONLY -- alpha is deliberately not checked, since
 -- Blizzard's hide-when-inactive fade animates it back to 1 through a path no hook sees and re-asserting would fight that animation while the frame is offscreen anyway.
-function ns.CheckSecondaryBuffViewerPark()
-    local frame = _G[BLIZZ_CDM_FRAMES_SECONDARY.buffs]
+local function CheckViewerPark(frameName)
+    local frame = IsParkedViewer(frameName) and _G[frameName]
     if not frame then return end
     local fc = _ecmeFC[frame]
     if not fc or not fc.hidden or fc.restoring or fc.parkQueued then return end
@@ -438,6 +456,10 @@ function ns.CheckSecondaryBuffViewerPark()
     end
     -- In combat this re-asserts alpha 0 and defers the park itself; the frame is protected, so alpha is the only lever until PLAYER_REGEN_ENABLED.
     ns.ParkSecondaryBuffViewer(frame)
+end
+
+function ns.CheckSecondaryBuffViewerPark()
+    for i = 1, #PARKABLE_VIEWERS do CheckViewerPark(PARKABLE_VIEWERS[i]) end
 end
 
 -- Park integrity for visibility-hidden cursor bars (edge-driven via ns._parkEdges below).
@@ -667,9 +689,9 @@ HideBlizzardCDM = function()
                 end
                 fc.hidden = true
             end
-            -- NEVER reposition primary viewers (Essential/Utility/BuffIcon): individual icon
-            -- anchoring handles that. The secondary BuffBarCooldownViewer gets alpha + offscreen park, since TBB renders its own bars and we don't hook its Cooldown widgets.
-            local isSecondary = (frameName == BLIZZ_CDM_FRAMES_SECONDARY.buffs)
+            -- Parked viewers (IsParkedViewer) get alpha + offscreen park; the others keep
+            -- their position and individual icon anchoring handles them.
+            local isSecondary = IsParkedViewer(frameName)
             if isSecondary then
                 ns.ParkSecondaryBuffViewer(frame)
             end
