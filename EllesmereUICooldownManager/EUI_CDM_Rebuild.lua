@@ -210,7 +210,7 @@ _CDMApplyVisibility = function()
                 if icons then
                     for ii = 1, #icons do
                         local ic = icons[ii]
-                        if ic then
+                        if ic and not ns.CDMIconLocked(ic) then
                             ic:SetAlpha(0)
                             if not icCombat then ic:EnableMouse(false) end
                         end
@@ -237,7 +237,7 @@ _CDMApplyVisibility = function()
                 if icons then
                     for ii = 1, #icons do
                         local ic = icons[ii]
-                        if ic then
+                        if ic and not ns.CDMIconLocked(ic) then
                             local phHidden = IsPlaceholderRenderHidden(ic, barData)
                             -- EnableMouse/EnableMouseMotion are protected on Blizzard CDM frames; skip during combat to avoid ADDON_ACTION_BLOCKED when dismounting mid-combat.
                             if not icCombat2 then
@@ -331,7 +331,7 @@ local function ApplyBarOpacity(barKey)
     if icons then
         for i = 1, #icons do
             local ic = icons[i]
-            if ic then
+            if ic and not ns.CDMIconLocked(ic) then
                 local icfc = _ecmeFC[ic]
                 if IsPlaceholderRenderHidden(ic, barData) then
                     -- Hide Icon: an Always-Show placeholder keeps its reserved
@@ -802,6 +802,7 @@ ns.ResolveCDMKeybind = ResolveCDMKeybind
 
 -- Apply the current cache to all visible CDM icon keybind texts
 local function ApplyCachedKeybinds()
+    if ns.CDMItemsLocked() then ns._cdmKbOwed = true; return end
     for barKey, icons in pairs(cdmBarIcons) do
         local bd = barDataByKey[barKey]
         for _, icon in ipairs(icons) do
@@ -861,6 +862,11 @@ end
 ns.UpdateCDMKeybinds = UpdateCDMKeybinds
 -- Expose apply-only for the tick loop (new spellID assigned to an icon mid-session)
 ns.ApplyCachedKeybinds = ApplyCachedKeybinds
+ns.OnCDMItemsUnlock(function()
+    if not ns._cdmKbOwed then return end
+    ns._cdmKbOwed = nil
+    ApplyCachedKeybinds()
+end)
 -- Reanchor edge: Blizzard reuses viewer frames, so an icon can come back
 -- holding another spell with no binding or slot event behind it. Compare-only
 -- unless an icon's spell differs from the one its text was resolved for.
@@ -1193,6 +1199,10 @@ function ns.NormalizeRacialAssignments()
 end
 
 function ns.FullCDMRebuild(reason)
+    if ns.CDMItemsLocked() then
+        if ns._cdmRebuildOwed ~= "talent_reconcile" then ns._cdmRebuildOwed = reason or true end
+        return
+    end
     ns._spellOrderDirty = true  -- force spell order cache rebuild
     -- Full-wipe reasons: clear per-frame caches and run a direct reanchor.
     -- Used for talent change and any path where spell IDs behind
@@ -1308,6 +1318,12 @@ function ns.FullCDMRebuild(reason)
     -- trustworthy again. No-ops instantly when no icon uses a ready-glow effect.
     if ns.QueueCDGlowResourceCheck then ns.QueueCDGlowResourceCheck() end
 end
+ns.OnCDMItemsUnlock(function()
+    local r = ns._cdmRebuildOwed
+    if not r then return end
+    ns._cdmRebuildOwed = nil
+    ns.FullCDMRebuild(r ~= true and r or nil)
+end)
 
 -- Interactive Preview Helpers loaded from EllesmereUICdmSpellPicker.lua
 

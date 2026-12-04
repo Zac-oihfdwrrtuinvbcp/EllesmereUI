@@ -522,7 +522,7 @@ BuildCDMBar = function(barIndex)
             if icons then
                 for ii = 1, #icons do
                     local ic = icons[ii]
-                    if ic then
+                    if ic and not ns.CDMIconLocked(ic) then
                         if ic:IsMouseEnabled() then ic:EnableMouse(false) end
                         if ic.IsMouseMotionEnabled and ic:IsMouseMotionEnabled() then
                             ic:EnableMouseMotion(false)
@@ -914,6 +914,16 @@ LayoutCDMBar = function(barKey)
         frame:ClearAllPoints()
         frame:SetPoint(frame._mousePoint or "LEFT", UIParent, "BOTTOMLEFT", -10000, -10000)
         return
+    end
+
+    -- Bars holding locked Blizzard items lay out again after the unlock reanchor.
+    if ns.CDMItemsLocked() then
+        for i = 1, #icons do
+            if ns.CDMIconLocked(icons[i]) then
+                if ns.QueueReanchor then ns.QueueReanchor() end
+                return
+            end
+        end
     end
 
     -- Shift-Icons cd-state modes: shift-hidden icons are dropped from the layout entirely, so

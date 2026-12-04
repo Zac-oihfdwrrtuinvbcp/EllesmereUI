@@ -488,5 +488,22 @@ SlashCmdList.EUIBLIZZCDM = function()
     end)
 end
 
+-- Restriction Activating edge: the items are still writable during this
+-- dispatch, so apply combat visibility and settle placement before the lock.
+if ns.CDMItemsRestrictable then
+    local preLock = CreateFrame("Frame")
+    preLock:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+    preLock:SetScript("OnEvent", function(_, _, rtype, state)
+        if state ~= Enum.AddOnRestrictionState.Activating or not ECME.db then return end
+        if ns.CDMItemsLocked() then return end
+        if rtype == Enum.AddOnRestrictionType.Combat then
+            SetInCombat(true)
+            _CDMApplyVisibility()
+            ns.CDMGlowCombatSync()
+        end
+        ns.CDMPreLockFlush()
+    end)
+end
+
 
 I.broken = false

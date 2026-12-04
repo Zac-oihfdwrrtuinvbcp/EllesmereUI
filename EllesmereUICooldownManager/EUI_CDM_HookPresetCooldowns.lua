@@ -270,6 +270,7 @@ do
     end
 
     local function Apply(frame)
+        if ns.CDMItemsLocked() then return end
         local fc = _ecmeFC[frame]
         local cc = frame.ChargeCount
         local fs = cc and cc.Current

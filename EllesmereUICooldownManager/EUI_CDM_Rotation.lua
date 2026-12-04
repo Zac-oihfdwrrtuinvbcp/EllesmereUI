@@ -30,7 +30,7 @@ local function CDMIconsForSpell(spellID, out)
             local ifc = _ecmeFC[icon]
             local sid = ifc and ifc.spellID
             if type(sid) ~= "number" or (issecretvalue and issecretvalue(sid)) then sid = nil end
-            if sid and icon:IsShown() then
+            if sid and not ns.CDMIconLocked(icon) and icon:IsShown() then
                 -- Direct/base match first (cheap); only resolve the icon's own base if those
                 -- miss, to keep the common path light. sid > 0: item/trinket icons store -itemID/-13/-14, which must not be fed to GetBaseSpell.
                 local match = (sid == spellID) or (sid == spellBase)
@@ -266,8 +266,10 @@ end
 local function UpdateRotationHighlightsNow()
     if not _rotCVarOn() then
         for icon in pairs(ns._rotationGlowedIcons) do
-            _rotHide(icon)
-            ns._rotationGlowedIcons[icon] = nil
+            if not ns.CDMIconLocked(icon) then
+                _rotHide(icon)
+                ns._rotationGlowedIcons[icon] = nil
+            end
         end
         return
     end
@@ -287,7 +289,9 @@ local function UpdateRotationHighlightsNow()
 
     local oldSet = ns._rotationGlowedIcons
     for icon in pairs(oldSet) do
-        if not newSet[icon] then _rotHide(icon) end
+        if not newSet[icon] then
+            if ns.CDMIconLocked(icon) then newSet[icon] = true else _rotHide(icon) end
+        end
     end
     _rotSpareSet = oldSet
     ns._rotationGlowedIcons = newSet
@@ -308,6 +312,7 @@ local function QueueRotationHighlightUpdate()
     _rotDirty:Show()
 end
 ns.UpdateRotationHighlights = QueueRotationHighlightUpdate
+ns.OnCDMItemsUnlock(QueueRotationHighlightUpdate)
 
 local function _rotSyncCombat()
     local inCombat = InCombatLockdown() or UnitAffectingCombat("player")
@@ -315,7 +320,7 @@ local function _rotSyncCombat()
     for icon in pairs(ns._rotationGlowedIcons) do
         local rfc2 = icon and _ecmeFC[icon]
         local hf = rfc2 and rfc2.rotationHighlight
-        if hf and hf:IsShown() and hf.Flipbook and hf.Flipbook.Anim then
+        if hf and not ns.CDMIconLocked(icon) and hf:IsShown() and hf.Flipbook and hf.Flipbook.Anim then
             if ns._rotationInCombat then
                 if not hf.Flipbook.Anim:IsPlaying() then hf.Flipbook.Anim:Play() end
             else
@@ -420,6 +425,7 @@ end
 -- override is live, since Blizzard's own check is correct for the base spell.
 -- On ns.* because the main chunk is at Lua 5.1's 200-local cap.
 function ns.ApplyOverrideRangeTint(icon, overrideSpellID)
+    if ns.CDMIconLocked(icon) then return end
     local fd = _getFD(icon)
     local tex = fd and fd.tex
     local C = CooldownViewerConstants
@@ -441,7 +447,7 @@ function ns.ApplyOverrideRangeTint(icon, overrideSpellID)
         local guard = false
         hooksecurefunc(tex, "SetVertexColor", function()
             local sid = fd._oorSpellID
-            if guard or not sid or DropStaleOverride(icon, fd) then return end
+            if guard or not sid or ns.CDMFDLocked(fd) or DropStaleOverride(icon, fd) then return end
             local r = C_Spell.IsSpellInRange(sid)
             if issecretvalue and issecretvalue(r) then return end
             if r ~= false then return end

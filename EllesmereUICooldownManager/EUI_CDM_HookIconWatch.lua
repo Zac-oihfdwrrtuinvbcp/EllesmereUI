@@ -414,7 +414,7 @@ local function WatchChargeCdTextFrame(frame, fd)
         ef:RegisterEvent("SPELL_UPDATE_CHARGES")
         ef:SetScript("OnEvent", function()
             for f, d in pairs(ns._chargeCdTextWatch) do
-                EvalChargeCdTextFrame(f, d)
+                if not ns.CDMFDLocked(d) then EvalChargeCdTextFrame(f, d) end
             end
         end)
         ns._chargeCdTextEventFrame = ef
@@ -606,7 +606,7 @@ function ns.WatchZeroChargeTextIfEnabled(frame)
             ef:RegisterEvent("SPELL_UPDATE_CHARGES")
             ef:SetScript("OnEvent", function()
                 for f, d in pairs(ns._zeroChargeTextWatch) do
-                    EvalZeroChargeTextFrame(f, d)
+                    if not ns.CDMFDLocked(d) then EvalZeroChargeTextFrame(f, d) end
                 end
             end)
             ns._zeroChargeTextEventFrame = ef
@@ -659,6 +659,7 @@ do
     ef:RegisterEvent("SPELL_UPDATE_CHARGES")
     ef:SetScript("OnEvent", function()
         if IsCDMSettingsOpen() then return end
+        if ns.CDMItemsLocked() then return end
         for vi = 1, 2 do
             local viewer = GetViewerFrame(vi)
             local pool = viewer and viewer.itemFramePool
@@ -1338,7 +1339,7 @@ function ns.WatchCdStateChargeIfEnabled(frame)
         ef:RegisterEvent("SPELL_UPDATE_CHARGES")
         ef:SetScript("OnEvent", function()
             for f, d in pairs(ns._cdStateChargeWatch) do
-                EvalCdStateChargeFrame(f, d)
+                if not ns.CDMFDLocked(d) then EvalCdStateChargeFrame(f, d) end
             end
         end)
         ns._cdStateChargeEventFrame = ef
@@ -1620,6 +1621,7 @@ local function TryHookSwiftmend(frame, fd)
     hooksecurefunc(iconWidget, "SetVertexColor", function()
         if smGuard then return end
         if not SwiftmendEnabled() then return end
+        if ns.CDMFDLocked(fd) then return end
         smGuard = true
         iconWidget:SetVertexColor(1, 1, 1)
         smGuard = false
@@ -1687,7 +1689,7 @@ local function ApplyResourceTint(frame, fd, fromBlizzard)
     if not fd._resTintHooked then
         fd._resTintHooked = true
         hooksecurefunc(tex, "SetVertexColor", function()
-            if fd._resTintBusy then return end
+            if fd._resTintBusy or ns.CDMFDLocked(fd) then return end
             ApplyResourceTint(frame, fd, true)
         end)
     end
@@ -1738,6 +1740,7 @@ local function ApplyCustomIcon(frame, fd)
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex then return end
+    if ns.CDMFDLocked(fd) then return end
     -- Per-frame re-assert hook. Must hook the frame INSTANCE: leaf-mixin functions are
     -- COPIED onto each item frame at creation, so a hooksecurefunc on the mixin table
     -- never fires for frames that predate the install (the custom icon then reverts on

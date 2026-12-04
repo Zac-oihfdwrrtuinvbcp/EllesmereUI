@@ -248,6 +248,51 @@ local _cdmMouseState = setmetatable({}, { __mode = "k" })
 -- Decoration data stored externally by EllesmereUICdmHooks.lua (loads later).
 local function _getFD(f) return ns._hookFrameData and ns._hookFrameData[f] end
 
+-- Blizzard CDM item frames, and everything parented under them, refuse tainted
+-- access while cooldowns or auras are secret (clients with the
+-- DenyTaintedAccessWhenCooldownsAreSecret restriction).
+do
+    local R = Enum.ScriptObjectAccessRestriction
+    local restrictable = R ~= nil and R.DenyTaintedAccessWhenCooldownsAreSecret ~= nil
+    ns.CDMItemsRestrictable = restrictable
+    function ns.CDMItemsLocked()
+        if not restrictable then return false end
+        return C_Secrets.ShouldCooldownsBeSecret() or C_Secrets.ShouldAurasBeSecret()
+    end
+
+    -- fd: the frame's hook data; _blizzItem is stamped by DecorateFrame.
+    function ns.CDMFDLocked(fd)
+        return fd ~= nil and fd._blizzItem == true and ns.CDMItemsLocked()
+    end
+
+    function ns.CDMIconLocked(icon)
+        return ns.CDMFDLocked(_getFD(icon))
+    end
+
+    -- Our overlay frames parented under Blizzard items (lock with them).
+    local blizzOverlays = setmetatable({}, { __mode = "k" })
+    function ns.CDMMarkBlizzOverlay(f)
+        if f then blizzOverlays[f] = true end
+    end
+    function ns.CDMOverlayLocked(f)
+        return blizzOverlays[f] == true and ns.CDMItemsLocked()
+    end
+
+    local unlockCallbacks = {}
+    function ns.OnCDMItemsUnlock(fn)
+        unlockCallbacks[#unlockCallbacks + 1] = fn
+    end
+    if restrictable then
+        local watch = CreateFrame("Frame")
+        watch:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+        watch:SetScript("OnEvent", function(_, _, _, state)
+            if state ~= Enum.AddOnRestrictionState.Inactive then return end
+            if ns.CDMItemsLocked() then return end
+            for i = 1, #unlockCallbacks do unlockCallbacks[i]() end
+        end)
+    end
+end
+
 
 
 -- Racial ability data

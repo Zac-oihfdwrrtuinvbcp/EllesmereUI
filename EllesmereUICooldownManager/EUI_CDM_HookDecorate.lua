@@ -59,7 +59,7 @@ local function OnParkedIconSetPoint(frame, _, relativeTo)
     if relativeTo == UIParent then return end
     local fd = hookFrameData[frame]
     if fd and fd.decorated then return end
-    frame:SetAlpha(0)
+    if not ns.CDMItemsLocked() then frame:SetAlpha(0) end
     QueueViewerAnchor(frame)
 end
 
@@ -72,6 +72,8 @@ local function WatchParkedIcon(frame)
 end
 
 local function RestoreViewerAnchors(viewer)
+    -- Kept pending; the unlock edge shows viewerRestore again.
+    if ns.CDMItemsLocked() then viewerRestore:Hide(); return end
     for frame in pairs(viewerPending) do
         -- A nested refresh must not restore another viewer's unfinished grid.
         if not viewer or frame.viewerFrame == viewer then
@@ -97,6 +99,9 @@ local function RestoreViewerAnchors(viewer)
     if next(viewerPending) == nil then viewerRestore:Hide() end
 end
 viewerRestore:SetScript("OnUpdate", function() RestoreViewerAnchors() end)
+ns.OnCDMItemsUnlock(function()
+    if next(viewerPending) ~= nil then viewerRestore:Show() end
+end)
 
 -------------------------------------------------------------------------------
 --  DecorateFrame
@@ -247,6 +252,7 @@ local function DecorateFrame(frame, barData)
     -- duration swipe every GCD. viewerFrame is stable per pooled frame: flag once.
     fd._isBuffViewerFrame = (frame.viewerFrame == _G.BuffIconCooldownViewer
         or frame.viewerFrame == _G.BuffBarCooldownViewer) or nil
+    fd._blizzItem = frame.viewerFrame ~= nil or nil
 
     local iconWidget = frame.Icon
     if iconWidget and not iconWidget.GetTexture then
@@ -283,6 +289,11 @@ local function DecorateFrame(frame, barData)
         fd._setPointHooked = true
         hooksecurefunc(frame, "SetPoint", function(_, point, relativeTo)
             if fd._parkGuard then return end
+            if ns.CDMFDLocked(fd) then
+                local a = fd._cdmAnchor
+                if not a or relativeTo ~= a[2] then QueueViewerAnchor(frame) end
+                return
+            end
             local anchor = fd._cdmAnchor
             if not anchor then
                 -- Not yet claimed by our bar system: re-blank so it does not flash at
@@ -338,6 +349,12 @@ local function DecorateFrame(frame, barData)
         fd.keybindText = kt
     end
 
+    if fd._blizzItem then
+        ns.CDMMarkBlizzOverlay(fd.glowOverlay)
+        ns.CDMMarkBlizzOverlay(fd.textOverlay)
+        ns.CDMMarkBlizzOverlay(fd.borderFrame)
+    end
+
     fd.tooltipShown = false
 
     -- Pandemic hooks deliberately NOT installed here: they install lazily from
@@ -381,6 +398,7 @@ local function DecorateFrame(frame, barData)
             local cd = fd.cooldown
             hooksecurefunc(cd, "SetSwipeColor", function()
                 if fd._isProcessingOverride then return end
+                if ns.CDMFDLocked(fd) then return end
                 -- Buff-viewer frame (buff bar or hosted) or our own preset/custom
                 -- buff frame (cast-timer driven): the swipe is the aura DURATION,
                 -- so skip all cd-style logic (Suppress-GCD, active-state) and
@@ -669,6 +687,7 @@ local function DecorateFrame(frame, barData)
             end)
             hooksecurefunc(cd, "SetDrawSwipe", function(_, show)
                 if fd._isProcessingOverride then return end
+                if ns.CDMFDLocked(fd) then return end
                 -- Hosted buff: never toggle its duration swipe from our cd logic.
                 if fd._isBuffViewerFrame then return end
                 -- Charges/Stacks Only (No Icon): art is hidden, so a swipe would
@@ -738,6 +757,7 @@ local function DecorateFrame(frame, barData)
             if cd.SetDrawEdge then
                 hooksecurefunc(cd, "SetDrawEdge", function(_, show)
                     if fd._isProcessingOverride then return end
+                    if ns.CDMFDLocked(fd) then return end
                     -- Edge-off pushes only matter to the bar-wide edge re-assert
                     -- (every other branch below acts on show=true alone), so the
                     -- disabled/default path keeps its zero-cost early-out.
@@ -787,6 +807,7 @@ local function DecorateFrame(frame, barData)
             -- (widget cleared to ~0 while a genuine non-GCD cooldown is live), so it never fights a GCD swipe or aura-display time (both non-zero).
             local function ReAssertRealCooldown()
                 if fd._isProcessingOverride then return end
+                if ns.CDMFDLocked(fd) then return end
                 -- Always-Show placeholders deliberately keep their widget cleared
                 -- (never arm a 0-duration swipe); never re-assert onto one.
                 if fd._isBuffViewerFrame or frame._isPlaceholderFrame then return end
@@ -873,6 +894,7 @@ local function DecorateFrame(frame, barData)
             -- Charge spells only; non-charge frames route to the re-assert above.
             hooksecurefunc(cd, "Clear", function()
                 if fd._isProcessingOverride then return end
+                if ns.CDMFDLocked(fd) then return end
                 -- HasVisualDataSource_Charges is a clean bool present only on
                 -- Blizzard CooldownViewer item frames, so this also excludes our
                 -- custom (trinket/racial/item) and aura buff frames.
@@ -944,6 +966,7 @@ local function DecorateFrame(frame, barData)
             -- running) = no-op otherwise; _isProcessingOverride blocks recursion.
             local function ReArmChargeRecharge()
                 if fd._isProcessingOverride then return end
+                if ns.CDMFDLocked(fd) then return end
                 -- Two field reads and nothing else. This runs from the SetCooldown
                 -- / SetCooldownFromDurationObject / SetUseAuraDisplayTime hooks, so
                 -- it fires for EVERY icon on EVERY cooldown push -- every GCD the
@@ -1091,6 +1114,7 @@ local function DecorateFrame(frame, barData)
             fd._desatOverrideHooked = true
             local function onDesatChange()
                 if fd._isProcessingOverride then return end
+                if ns.CDMFDLocked(fd) then return end
                 -- Two owners of this path now. The Hide-Active override is the
                 -- original one. The second is the stale-linked-spell state, where
                 -- Blizzard re-clears the widget AND re-saturates the icon on every
@@ -1284,6 +1308,7 @@ local function DecorateFrame(frame, barData)
             fd._cdStateHooked = true
             hooksecurefunc(fd.tex, "SetDesaturated", function()
                 if fd._isProcessingOverride then return end
+                if ns.CDMFDLocked(fd) then return end
                 local fc2 = _ecmeFC[frame]
                 local sid2 = fc2 and fc2.spellID
                 local bk2 = fc2 and fc2.barKey
@@ -1478,6 +1503,7 @@ local function DecorateFrame(frame, barData)
                         fd._cdStateGlowPending = pending
                         pending:SetScript("OnUpdate", function(self)
                             self:Hide()
+                            if ns.CDMFDLocked(fd) then return end
                             -- Re-read the cooldown now instead of trusting a value
                             -- sampled inside the secure chain a frame ago (GCD
                             -- transients misreport isActive there).
@@ -1536,6 +1562,7 @@ local function DecorateFrame(frame, barData)
             local function _maintainDesat()
                 if not ns._cdmAnyDesatNotActive then return end
                 if fd._isProcessingOverride then return end
+                if ns.CDMFDLocked(fd) then return end
                 local fc2 = _ecmeFC[frame]
                 local sid2 = fc2 and fc2.spellID
                 local bk2 = fc2 and fc2.barKey
@@ -1582,6 +1609,7 @@ local function DecorateFrame(frame, barData)
             local function _keepColored()
                 if not ns._cdmAnyNoDesatOnCD then return end
                 if fd._isProcessingOverride then return end
+                if ns.CDMFDLocked(fd) then return end
                 local fc2 = _ecmeFC[frame]
                 local sid2 = fc2 and fc2.spellID
                 local bk2 = fc2 and fc2.barKey

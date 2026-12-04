@@ -729,6 +729,16 @@ local function RefreshCDMIconAppearance(barKey)
     local barData = barDataByKey[barKey]
     if not barData then return end
 
+    if ns.CDMItemsLocked() then
+        for i = 1, #icons do
+            if ns.CDMIconLocked(icons[i]) then
+                ns._cdmAppearanceOwed = ns._cdmAppearanceOwed or {}
+                ns._cdmAppearanceOwed[barKey] = true
+                return
+            end
+        end
+    end
+
     local borderSize = barData.borderSize or 1
     local zoom = barData.iconZoom or 0.08
     -- Blizzard Style: full art, no EUI border/background; the ring overlay and
@@ -1379,6 +1389,12 @@ local function RefreshCDMIconAppearance(barKey)
     end
 end
 ns.RefreshCDMIconAppearance = RefreshCDMIconAppearance
+ns.OnCDMItemsUnlock(function()
+    local owed = ns._cdmAppearanceOwed
+    if not owed then return end
+    ns._cdmAppearanceOwed = nil
+    for barKey in pairs(owed) do RefreshCDMIconAppearance(barKey) end
+end)
 
 -- Per-icon menu setters: a buff's settings also style its "Replace with Buff" icons on cd/util bars.
 function ns.RefreshCDMIconSettings(barKey)

@@ -283,6 +283,7 @@ end
 
 StartNativeGlow = function(overlay, style, cr, cg, cb, opts)
     if not overlay then return end
+    if ns.CDMOverlayLocked(overlay) then return end
     local styleIdx = tonumber(style) or 1
     if styleIdx < 1 or styleIdx > #GLOW_STYLES then styleIdx = 1 end
     local entry = GLOW_STYLES[styleIdx]
@@ -462,6 +463,7 @@ end
 
 StopNativeGlow = function(overlay)
     if not overlay then return end
+    if ns.CDMOverlayLocked(overlay) then return end
     _G_Glows.StopAllGlows(overlay)
     overlay._glowActive = false
     overlay:SetAlpha(0)
@@ -504,6 +506,7 @@ function ns.StartCdGlow(fd, style, cr, cg, cb, alpha)
             bo:EnableMouse(false)
             bo:SetFrameLevel(icon:GetFrameLevel() + 12)
             fd.blackoutOverlay = bo
+            if fd._blizzItem then ns.CDMMarkBlizzOverlay(bo) end
         end
         -- A fresh table per start: StartNativeGlow keeps opts by reference in
         -- its Show Glows Only in Combat record, which the replay restarts from.
@@ -550,7 +553,7 @@ function ns.CDMGlowCombatSync()
     if not queue then queue = {}; ns._cdmGlowSyncScratch = queue end
     local n = 0
     for overlay, rec in pairs(ns._cdmGlowRec) do
-        if rec.active and not overlay._euiGlowPreview then
+        if rec.active and not ns.CDMOverlayLocked(overlay) and not overlay._euiGlowPreview then
             if not show then
                 if not rec.suppressed then
                     _G_Glows.StopAllGlows(overlay)
@@ -869,6 +872,7 @@ local function InstallProcGlowHooks()
 
     hooksecurefunc(ActionButtonSpellAlertManager, "ShowAlert", function(_, frame)
         if not frame then return end
+        if ns.CDMItemsLocked() then return end
         local barKey, cdmChild = GetBarKeyForBlizzChild(frame)
         if not barKey or not cdmChild then return end
 
@@ -888,6 +892,7 @@ local function InstallProcGlowHooks()
 
     hooksecurefunc(ActionButtonSpellAlertManager, "HideAlert", function(_, frame)
         if not frame then return end
+        if ns.CDMItemsLocked() then return end
         local barKey, cdmChild = GetBarKeyForBlizzChild(frame)
         if not barKey or not cdmChild then return end
         local ourIcon = FindOurIconForBlizzChild(barKey, cdmChild)

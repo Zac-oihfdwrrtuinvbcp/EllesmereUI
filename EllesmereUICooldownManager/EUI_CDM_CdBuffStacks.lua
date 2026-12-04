@@ -192,6 +192,7 @@ end
 -- between passes shows or hides.
 local function Push(buff)
     if enN == 0 then return end
+    if ns.CDMItemsLocked() then return end
     local a, b = SpellsOf(buff.cooldownID)
     if not a and not b then return end
     -- A hooked item Blizzard re-pointed to a spell no icon names.

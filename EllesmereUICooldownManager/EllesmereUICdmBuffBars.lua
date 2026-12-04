@@ -84,7 +84,7 @@ local function _PandemicShow(self)
         local bd = ns.barDataByKey and ns.barDataByKey[bk]
         local style = bd and bd.pandemicGlow and bd.pandemicGlowStyle
         if not style or style ~= -1 then
-            if self.PandemicIcon then self.PandemicIcon:Hide() end
+            if self.PandemicIcon and not ns.CDMItemsLocked() then self.PandemicIcon:Hide() end
         end
     end
 end

@@ -1357,6 +1357,7 @@ end
 -- unavailable; ready for Hidden (CD Ready)), the glow on the plain onCD.
 ApplyCdState = function(frame, fc, cas, hide, glow, hideCD, onCD, ready)
     local fd = ns._hookFrameData and ns._hookFrameData[frame]
+    if ns.CDMFDLocked(fd) then return end
     if fd then fd._presetCdTouched = true end
     if hide == "hiddenOnCD" or hide == "hiddenReady"
        or hide == "hiddenOnCDShift" or hide == "hiddenReadyShift" then

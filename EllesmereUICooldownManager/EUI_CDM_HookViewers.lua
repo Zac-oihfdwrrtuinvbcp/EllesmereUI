@@ -66,6 +66,16 @@ local function QueueReanchor()
 end
 ns.QueueReanchor = QueueReanchor
 
+-- Runs on a restriction's Activating edge, the last moment the items are
+-- writable: settle owed placement so it holds through the lock.
+function ns.CDMPreLockFlush()
+    if reanchorDirty then
+        reanchorDirty = false
+        CollectAndReanchor()
+    end
+    RestoreViewerAnchors()
+end
+
 -- Cancel any pending queued reanchor. Used by FullCDMRebuild's spec swap branch when it
 -- runs CollectAndReanchor directly -- without this, the reanchor BuildAllCDMBars queued
 -- earlier in the same call would fire a second time after the throttle expires.
@@ -76,6 +86,8 @@ ns.ClearQueuedReanchor = ClearQueuedReanchor
 
 local function ProcessReanchorQueue(self)
     if not reanchorDirty then self:Hide(); return end
+    -- Stays dirty; the restriction lift edge shows the queue again.
+    if ns.CDMItemsLocked() then self:Hide(); return end
     local now = GetTime()
     if now - _lastReanchorTime < REANCHOR_THROTTLE then return end
     reanchorDirty = false
@@ -195,6 +207,7 @@ function ns.SetupViewerHooks()
 
     local function InstallBuffFrameHooks(viewer)
         if not viewer or not viewer.itemFramePool then return end
+        if ns.CDMItemsLocked() then return end
         -- Attach the buff gain/loss sound hook here -- at pool-acquire time, BEFORE
         -- Blizzard finishes setting the frame up and fires its first
         -- TriggerAuraAppliedAlert. Installing it lazily in DecorateFrame ran one step
@@ -225,6 +238,7 @@ function ns.SetupViewerHooks()
                     end)
                     local isBarViewer = viewer == _G["BuffBarCooldownViewer"]
                     hooksecurefunc(frame, "OnActiveStateChanged", function(itemFrame)
+                        if ns.CDMItemsLocked() then QueueReanchor(); return end
                         -- Wake a parked Tracking Bars tick when this item activates (a
                         -- deactivation has nothing to show): the sleeper's probe can run
                         -- before the item binds its aura, reads a secret aura as nil and
@@ -293,6 +307,7 @@ function ns.SetupViewerHooks()
             if v.OnAcquireItemFrame then
                 hooksecurefunc(v, "OnAcquireItemFrame", function(_, itemFrame)
                     if not ns._initialReanchorDone then return end
+                    if ns.CDMItemsLocked() then return end
                     -- Skip blanking bar viewer children when user wants Blizzard tracked bars
                     if isBarViewer then
                         local pp = ECME.db and ECME.db.profile
@@ -394,6 +409,13 @@ function ns.SetupViewerHooks()
         end
     end
 
+    ns.OnCDMItemsUnlock(function()
+        InstallBuffFrameHooks(_G[VIEWER_NAMES[3]])
+        InstallBuffFrameHooks(_G[VIEWER_NAMES[4]])
+        QueueReanchor()
+        if ns.ArmBuffTicker then ns.ArmBuffTicker() end
+    end)
+
     -- 3b. Buff viewer RefreshLayout hooks: IMMEDIATE reanchor so buff
     -- icons appear at our positions instantly (no 0.2s flash). A minimal
     -- time guard collapses the spam when Blizzard rebuilds all pools
@@ -403,6 +425,7 @@ function ns.SetupViewerHooks()
     local DIRECT_REANCHOR_GUARD = 0.05
     local function DirectBuffReanchor()
         -- The shared RefreshLayout hook restores anchors before this throttle.
+        if ns.CDMItemsLocked() then QueueReanchor(); return end
         local now = GetTime()
         if now - _lastDirectReanchor < DIRECT_REANCHOR_GUARD then return end
         _lastDirectReanchor = now
@@ -506,6 +529,15 @@ function ns.SetupViewerHooks()
                     return false
                 end
                 return true
+            end
+            -- Locked: Blizzard items stay dirty for the unlock re-arm; our
+            -- own preset frames keep draining.
+            if ns.CDMItemsLocked() then
+                if ns._isPresetCdDirty() and _btNow - (ns._pcLast or 0) >= 1 then
+                    ns._pcLast = _btNow
+                    ProcessPresetCooldowns()
+                end
+                return ns._isPresetCdDirty()
             end
             ns._btCleanFires = 0
             ns._btDirty = nil
@@ -716,6 +748,7 @@ function ns.SetupViewerHooks()
                                         ov:SetAllPoints(frame)
                                         ov:EnableMouse(false)
                                         fd.pandemicOverlay = ov
+                                        if fd._blizzItem then ns.CDMMarkBlizzOverlay(ov) end
                                         -- Once per frame, and only for icons that
                                         -- actually glow: the stop edge the tick
                                         -- cannot see, and the window edge that

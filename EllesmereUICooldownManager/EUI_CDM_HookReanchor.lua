@@ -141,6 +141,10 @@ ns._missingFlipBars = {}
 local function CollectAndReanchor()
     local p = ECME.db and ECME.db.profile
     if not p or not p.cdmBars or not p.cdmBars.enabled then return end
+    if ns.CDMItemsLocked() then
+        if ns.QueueReanchor then ns.QueueReanchor() end
+        return
+    end
 
     if ns.RebuildCDMSpellCaches then ns.RebuildCDMSpellCaches() end
 
@@ -2596,6 +2600,7 @@ end
 -- alpha (Phase 2's rule), its bar's layout, its mouse state and Glow When
 -- Visible.
 function ns.MissingFlip(frame, fc, hide)
+    if ns.CDMItemsLocked() then return end
     local bk = fc.barKey
     if hide then
         fc._missingActiveHidden = true
