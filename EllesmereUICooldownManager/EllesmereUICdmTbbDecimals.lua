@@ -232,6 +232,7 @@ end
 local readyAt, readyVal
 local function ViewerReady()
     if not ns._cdmDataLoaded then return false end
+    if ns.CDMOwnTrackingBars then return true end
     local now = GetTime()
     if readyAt == now then return readyVal end
     readyAt = now

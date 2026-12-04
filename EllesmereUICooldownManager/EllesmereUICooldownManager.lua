@@ -258,6 +258,9 @@ do
     -- Essential/Utility cooldowns drawn by our own frames (custom-spell path);
     -- Blizzard's items stay in their parked viewers and are never touched.
     ns.CDMOwnCooldowns = true
+    -- Tracking Bars drawn by engine twins (EllesmereUICdmTbbDecimals.lua);
+    -- never paired with Blizzard's bar viewer frames.
+    ns.CDMOwnTrackingBars = true
     function ns.CDMItemsLocked()
         if not restrictable then return false end
         return C_Secrets.ShouldCooldownsBeSecret() or C_Secrets.ShouldAurasBeSecret()

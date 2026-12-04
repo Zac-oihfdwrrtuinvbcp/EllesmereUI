@@ -144,6 +144,7 @@ function ns.InvalidateTBBFrameCache()
 end
 
 local function FindChild(cfg)
+    if ns.CDMOwnTrackingBars then return nil end
     -- Fast path: cached result from a previous match (hit or miss).
     local cached = _findChildCache[cfg]
     if cached and cached.gen == _findChildGeneration then
@@ -435,7 +436,7 @@ local function AssignFramesToConfigs(bars)
     SetAssignDirty(false)
     _tbbAssignedFor = bars
     wipe(assignment)
-    if not bars then return assignment end
+    if not bars or ns.CDMOwnTrackingBars then return assignment end
 
     local viewer = _G["BuffBarCooldownViewer"]
     if not viewer or not viewer.itemFramePool then return assignment end
