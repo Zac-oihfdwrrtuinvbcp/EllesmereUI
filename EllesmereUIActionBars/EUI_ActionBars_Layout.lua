@@ -514,7 +514,7 @@ local function LayoutBar(key)
 
             -- Stock styles: counter-scale SpellActivationAlert so the native
             -- proc glow renders at screen size despite the button's SetScale.
-            if abStyle ~= "eui" and btn.SpellActivationAlert then
+            if abStyle ~= "eui" and ns.AlertOf(btn) then
                 local base = barBaseSize[key]
                 local nativeW = base and base.w or 45
                 local sc = thisBtnW / nativeW
@@ -552,7 +552,7 @@ local function LayoutBar(key)
 
             -- Pin SpellActivationAlert to button bounds for custom proc glows;
             -- with custom glows off or a stock style on, leave it untouched.
-            if btn.SpellActivationAlert and EAB.db.profile.procGlowEnabled and abStyle == "eui" then
+            if ns.AlertOf(btn) and EAB.db.profile.procGlowEnabled and abStyle == "eui" then
                 btn.SpellActivationAlert:SetAllPoints(btn)
                 btn.SpellActivationAlert:SetScale(1)
             end

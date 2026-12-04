@@ -58,7 +58,7 @@ end
 local _procState = { hooked = false, active = {} }
 
 local function UpdateFlipbook(btn)
-    local region = btn.SpellActivationAlert
+    local region = ns.AlertOf(btn)
     local fd = EFD(btn)
     if region and fd.shapeMask and fd.shapeApplied and not EFD(region).shapeMasked then
         for _, tex in ipairs({region:GetRegions()}) do
@@ -284,7 +284,7 @@ function EAB:HookProcGlow()
             StopAllProceduralGlows(gw)
             gw:Hide()
         end
-        local sa = btn.SpellActivationAlert
+        local sa = ns.AlertOf(btn)
         if sa then sa:SetAlpha(1); sa:Hide() end
     end
     local GetButtonSpellID = _procState.GetButtonSpellID
@@ -413,7 +413,7 @@ function EAB:HookProcGlow()
         hooksecurefunc(ActionButtonSpellAlertManager, "ShowAlert", function(_, btn)
             if btn and EFD(btn).squared and not IsBlizzStyle()
                and not _procState.active[btn]
-               and btn.SpellActivationAlert then
+               and ns.AlertOf(btn) then
                 btn.SpellActivationAlert:SetAlpha(0)
             end
         end)

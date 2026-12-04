@@ -19,6 +19,11 @@ local UnitClassification = UnitClassification
 local UnitCastingInfo, UnitChannelInfo = UnitCastingInfo, UnitChannelInfo
 local GetTime = GetTime
 local Enum = Enum
+-- 12.2: StatusBar ranges and values only take Quantity-tagged secrets from addon code.
+local BAR_SECRETS_TAGGED = Enum.SecretTag ~= nil
+local function BarCannotTake(v)
+    return BAR_SECRETS_TAGGED and issecretvalue(v)
+end
 local ComputeCastBarTint = ns.ComputeCastBarTint
 
 local defaults, GetCastBarHeight, GetCastScale = I.defaults, I.GetCastBarHeight, I.GetCastScale
@@ -811,6 +816,11 @@ function NameplateFrame:UpdateKickTick(kickProtected, isChannel, isEmpowered)
             self:HideKickTick()
             return
         end
+        local elapsed, remaining = castDuration:GetElapsedDuration(), interruptCD:GetRemainingDuration()
+        if BarCannotTake(totalDur) or BarCannotTake(elapsed) or BarCannotTake(remaining) then
+            self:HideKickTick()
+            return
+        end
         -- Size the StatusBars to match the cast bar (positioner uses SetPoint("CENTER"), not SetAllPoints)
         local castH = GetCastBarHeight()
         local barW = self.cast:GetWidth()
@@ -823,8 +833,8 @@ function NameplateFrame:UpdateKickTick(kickProtected, isChannel, isEmpowered)
         -- both are sampled at the same instant. RefreshKickTick re-pins the pair on every
         -- cooldown event. NEVER update one without the other -- a marker-only refresh drifts
         -- the tick left.
-        self.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-        self.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+        self.kickPositioner:SetValue(elapsed)
+        self.kickMarker:SetValue(remaining)
         -- Apply color
         local kr, kg, kb = GetKickTickColor()
         self.kickTick:SetColorTexture(kr, kg, kb, 1)
@@ -972,9 +982,19 @@ function NameplateFrame:RefreshKickTick()
             -- Transient read miss (see above): skip, do not hide.
             return
         end
-        self.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        local elapsed = castDuration:GetElapsedDuration()
+        if BarCannotTake(elapsed) then
+            self:HideKickTick()
+            return
+        end
+        self.kickPositioner:SetValue(elapsed)
     end
-    self.kickMarker:SetValue(icd:GetRemainingDuration())
+    local remaining = icd:GetRemainingDuration()
+    if BarCannotTake(remaining) then
+        self:HideKickTick()
+        return
+    end
+    self.kickMarker:SetValue(remaining)
     if icd.IsZero and C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean then
         local interruptible = C_CurveUtil.EvaluateColorValueFromBoolean(self._kickProtected, 0, 1)
         local alpha = C_CurveUtil.EvaluateColorValueFromBoolean(icd:IsZero(), 0, interruptible)
