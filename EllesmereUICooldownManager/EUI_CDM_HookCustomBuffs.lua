@@ -22,6 +22,7 @@ local _, _playerClass = UnitClass("player")
 local GetTime = GetTime
 
 local ResolveSpellSettings, DecorateFrame, _AC = I.ResolveSpellSettings, I.DecorateFrame, I._AC
+local _ownBuffLinks = {}  -- ns.CDMOwnBuffs: spell ID -> its tracked buff's other aura IDs
 local _presetFrames, _customAuraTimers = I._presetFrames, I._customAuraTimers
 local _pendingCastIDs, QueueCustomBuffUpdate = I._pendingCastIDs, I.QueueCustomBuffUpdate
 
@@ -188,7 +189,8 @@ end
 -- one engine group renders every custom aura on the bar and, while auras are
 -- secret, Lua cannot tell which button holds which aura. The lone exception is
 -- fixedIcon (a Custom Icon fileID), which only a single-spell group's style carries.
-function _AC.BuildStyle(bd, fixedIcon)
+-- look: per-spell display values (_AC.SpellLook), ns.CDMOwnBuffs only.
+function _AC.BuildStyle(bd, fixedIcon, look)
     -- Snapped to the physical pixel grid, as LayoutCDMBar does for the bar's own
     -- icons: an unsnapped button renders a fraction off its neighbors at
     -- non-integral UI scales.
@@ -212,6 +214,14 @@ function _AC.BuildStyle(bd, fixedIcon)
         if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end
     end
     local brdA = (bd and bd.borderA) or 1
+    local L = look or {}
+    if L.borderSize ~= nil then brdSize = L.borderSize end
+    if L.borderR ~= nil then brdR = L.borderR end
+    if L.borderG ~= nil then brdG = L.borderG end
+    if L.borderB ~= nil then brdB = L.borderB end
+    local durOn = ns.CdmDurationTextOn(bd)
+    if L.showCooldownText ~= nil then durOn = L.showCooldownText and true or false end
+    local durFmt = ns.ThresholdFormatterFor and ns.ThresholdFormatterFor(L) or _AC.DurationFormatter()
     local cdFont = (EllesmereUI.GetFontPath("cdm"))
         or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 
@@ -267,10 +277,10 @@ function _AC.BuildStyle(bd, fixedIcon)
             and _AC.SnapPx(math.floor(rawSZ * ns.CdmCropFactor(bd) + 0.5)) or SZ,
         iconCrop = true, iconZoom = zoom,
         texCoord = texCoord,
-        cooldownReverse = true,
-        hideSwipe = (onlyNumbers or swipeOff) or nil,
-        hideDurationText = (not ns.CdmDurationTextOn(bd)) or nil,
-        durationFormatter = _AC.DurationFormatter(),
+        cooldownReverse = not L.reverseSwipe,
+        hideSwipe = (onlyNumbers or swipeOff or L.hideCDSwipe) or nil,
+        hideDurationText = (not durOn) or nil,
+        durationFormatter = durFmt,
         -- Own text pipeline: the house icon-text rules (font, outline, slug) come
         -- from ApplyIconTextFont in _AC.ApplyExtra, exactly as the bar's icons do.
         noDefaultFonts = true,
@@ -294,17 +304,22 @@ function _AC.BuildStyle(bd, fixedIcon)
             bgB = (bd and bd.bgB) or 0.08, bgA = (bd and bd.bgA) or 0.6,
             swipeAlpha = (bd and bd.swipeAlpha) or 0.7,
             swipeR = swipeR, swipeG = swipeG, swipeB = swipeB,
-            durSize = (bd and bd.cooldownFontSize) or 12,
-            durPos = (bd and bd.cooldownTextPosition) or "center",
-            durX = (bd and bd.cooldownTextX) or 0, durY = (bd and bd.cooldownTextY) or 0,
-            durR = (bd and bd.cooldownTextR) or 1, durG = (bd and bd.cooldownTextG) or 1,
-            durB = (bd and bd.cooldownTextB) or 1,
-            stackOn = (bd and bd.showChargeStackText) ~= false,
-            stackSize = (bd and bd.stackCountSize) or 11,
-            stackPos = (bd and bd.stackCountPosition) or "bottomright",
-            stackX = (bd and bd.stackCountX) or 0, stackY = (bd and bd.stackCountY) or 0,
-            stackR = (bd and bd.stackCountR) or 1, stackG = (bd and bd.stackCountG) or 1,
-            stackB = (bd and bd.stackCountB) or 1,
+            durSize = L.cooldownFontSize or (bd and bd.cooldownFontSize) or 12,
+            durPos = L.cooldownTextPosition or (bd and bd.cooldownTextPosition) or "center",
+            durX = L.cooldownTextX or (bd and bd.cooldownTextX) or 0,
+            durY = L.cooldownTextY or (bd and bd.cooldownTextY) or 0,
+            durR = L.cooldownTextR or (bd and bd.cooldownTextR) or 1,
+            durG = L.cooldownTextG or (bd and bd.cooldownTextG) or 1,
+            durB = L.cooldownTextB or (bd and bd.cooldownTextB) or 1,
+            stackOn = (L.showChargeStackText ~= nil) and (L.showChargeStackText and true or false)
+                or ((bd and bd.showChargeStackText) ~= false),
+            stackSize = L.stackCountSize or (bd and bd.stackCountSize) or 11,
+            stackPos = L.stackCountPosition or (bd and bd.stackCountPosition) or "bottomright",
+            stackX = L.stackCountX or (bd and bd.stackCountX) or 0,
+            stackY = L.stackCountY or (bd and bd.stackCountY) or 0,
+            stackR = L.stackCountR or (bd and bd.stackCountR) or 1,
+            stackG = L.stackCountG or (bd and bd.stackCountG) or 1,
+            stackB = L.stackCountB or (bd and bd.stackCountB) or 1,
         },
     }
 end
@@ -601,7 +616,152 @@ function _AC.AddSpellForms(map, sid)
     if fam then
         for id in pairs(fam.forms) do map[id] = true end
     end
+    local links = ns.CDMOwnBuffs and _ownBuffLinks[sid]
+    if links then
+        for id in pairs(links) do map[id] = true end
+    end
     return map
+end
+
+-- ns.CDMOwnBuffs: each buff bar's spells, built from Blizzard's tracked buffs
+-- (the settings data provider, never its viewer items) routed like the
+-- viewer's frames, then the bar's own positive assignedSpells. Rebuilt at
+-- most once per frame.
+local _ownBuffLists, _ownBuffStamp = {}, nil
+local function CleanID(id)
+    if type(id) ~= "number" or (issecretvalue and issecretvalue(id)) then return nil end
+    return id > 0 and id or nil
+end
+local function BuildOwnBuffLists()
+    for _, list in pairs(_ownBuffLists) do wipe(list) end
+    wipe(_ownBuffLinks)
+    local seen = {}
+    local function Add(barKey, sid)
+        local list = _ownBuffLists[barKey]
+        if not list then list = {}; _ownBuffLists[barKey] = list end
+        seen[barKey] = seen[barKey] or {}
+        if not seen[barKey][sid] then
+            seen[barKey][sid] = true
+            list[#list + 1] = sid
+        end
+    end
+    local provider = CooldownViewerSettings and CooldownViewerSettings.GetDataProvider
+        and CooldownViewerSettings:GetDataProvider()
+    local ordered, infoByID
+    if provider and ns.CDMGetProviderDisplayData then
+        ordered, infoByID = ns.CDMGetProviderDisplayData(provider)
+    end
+    local cat = Enum.CooldownViewerCategory and Enum.CooldownViewerCategory.TrackedBuff
+    local gci = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo
+    if ordered and infoByID and cat and gci and ns.ResolveCDIDToBar then
+        for i = 1, #ordered do
+            local cdID = ordered[i]
+            local pinfo = infoByID[cdID]
+            if pinfo and pinfo.category == cat and pinfo.isKnown and not pinfo.isInvisible then
+                local barKey = ns.ResolveCDIDToBar(cdID, "buffs")
+                local bd = barKey and barDataByKey[barKey]
+                local info = gci(cdID)
+                local sid = info and (CleanID(info.overrideSpellID) or CleanID(info.spellID))
+                if sid and bd and bd.barType == "buffs" then
+                    Add(barKey, sid)
+                    local links = _ownBuffLinks[sid] or {}
+                    _ownBuffLinks[sid] = links
+                    local a, b, c = CleanID(info.spellID), CleanID(info.overrideSpellID), CleanID(info.overrideTooltipSpellID)
+                    if a then links[a] = true end
+                    if b then links[b] = true end
+                    if c then links[c] = true end
+                    local ls = info.linkedSpellIDs
+                    if ls then
+                        for k = 1, #ls do
+                            local id = CleanID(ls[k])
+                            if id then links[id] = true end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for barKey, bd in pairs(barDataByKey) do
+        if bd.barType == "buffs" then
+            local sd = ns.GetBarSpellData and ns.GetBarSpellData(barKey)
+            local assigned = sd and sd.assignedSpells
+            if assigned then
+                for _, sid in ipairs(assigned) do
+                    if type(sid) == "number" and sid > 0 then Add(barKey, sid) end
+                end
+            end
+        end
+    end
+end
+function ns.CDMOwnBuffList(barKey)
+    local now = GetTime()
+    if _ownBuffStamp ~= now then
+        _ownBuffStamp = now
+        BuildOwnBuffLists()
+    end
+    local list = _ownBuffLists[barKey]
+    return (list and #list > 0) and list or nil
+end
+
+-- A tracked buff's per-spell settings: under its own id, else under one of
+-- the aura ids its cooldown info links (the options key a buff by the id it
+-- displays).
+function _AC.SpellSettings(sid, sd, barKey)
+    local ss = ResolveSpellSettings(nil, sid, sd, barKey)
+    if ss then return ss end
+    local links = _ownBuffLinks[sid]
+    if links then
+        for id in pairs(links) do
+            if id ~= sid then
+                ss = ResolveSpellSettings(nil, id, sd, barKey)
+                if ss then return ss end
+            end
+        end
+    end
+    return nil
+end
+
+local LOOK_FIELDS = {
+    "borderSize", "borderR", "borderG", "borderB",
+    "showCooldownText", "cooldownFontSize", "cooldownTextPosition",
+    "cooldownTextX", "cooldownTextY", "cooldownTextR", "cooldownTextG", "cooldownTextB",
+    "showChargeStackText", "stackCountSize", "stackCountPosition",
+    "stackCountX", "stackCountY", "stackCountR", "stackCountG", "stackCountB",
+    "hideCDSwipe", "reverseSwipe",
+    "thresholdSeconds", "thresholdDecimals", "thresholdColorEnabled",
+    "thresholdColorR", "thresholdColorG", "thresholdColorB",
+}
+-- The per-spell display values ss sets (false blocks read as unset), and
+-- their fingerprint; nil, "" when it sets none.
+function _AC.SpellLook(ss)
+    if not ss then return nil, "" end
+    local look, parts
+    for i = 1, #LOOK_FIELDS do
+        local k = LOOK_FIELDS[i]
+        local v = ss[k]
+        if v ~= nil and not (v == false and k ~= "showCooldownText" and k ~= "showChargeStackText") then
+            look = look or {}
+            look[k] = v
+            parts = parts or {}
+            parts[#parts + 1] = k .. "=" .. tostring(v)
+        end
+    end
+    if not look then return nil, "" end
+    return look, table.concat(parts, ",")
+end
+
+-- Whether a buff holds its own slot in the bar's order (kept slot) instead of
+-- flowing in the strip: the bar keeps every slot, or the spell's Always Show
+-- says so.
+function ns.CDMOwnBuffKept(bd, sid, sd)
+    local keeps = ns.CdmBuffBarKeepsSlots(bd)
+    if bd and not bd.hidePlaceholderIcon then
+        local ss = _AC.SpellSettings(sid, sd, bd.key)
+        local as = ss and ss.alwaysShow
+        if as == "on" or as == "missing" then keeps = true
+        elseif as == "off" then keeps = false end
+    end
+    return keeps
 end
 
 -- WoW Forever: whether a pending cast (_pendingCastIDs) is a rank of a
@@ -631,12 +791,12 @@ function _AC.SyncFixedIcons(rec, bd, cis)
     if not (styles and cis) then return end
     local AK = EllesmereUI.AuraKit
     if not (AK and AK.styles) then return end
-    for sid, ci in pairs(cis) do
+    for sid, e in pairs(cis) do
         local key = _AC.FixedIconStyleKey(bd.key, sid)
         local cur = styles[key]
-        if cur and cur ~= ci then
-            styles[key] = ci
-            AK.styles[key] = _AC.BuildStyle(bd, ci)
+        if cur and (cur.ci ~= e.ci or cur.lookSig ~= e.lookSig) then
+            styles[key] = e
+            AK.styles[key] = _AC.BuildStyle(bd, e.ci, e.look)
             if AK.RestyleSoon then AK.RestyleSoon(key) end
         end
     end
@@ -673,13 +833,13 @@ function _AC.Build(rec, barKey, bd, sids, sig, cis)
     local ciGroups, claimed
     for i = 1, #sids do
         local sid = sids[i]
-        local ci = cis and cis[sid]
-        if ci then
+        local e = cis and cis[sid]
+        if e then
             local forms = _AC.AddSpellForms({}, sid)
             claimed = claimed or {}
             for id in pairs(forms) do claimed[id] = true end
             ciGroups = ciGroups or {}
-            ciGroups[#ciGroups + 1] = { sid = sid, ci = ci, forms = forms }
+            ciGroups[#ciGroups + 1] = { sid = sid, e = e, forms = forms }
         else
             nShared = nShared + 1
             _AC.AddSpellForms(includeMap, sid)
@@ -733,8 +893,8 @@ function _AC.Build(rec, barKey, bd, sids, sig, cis)
         for i = 1, #ciGroups do
             local g = ciGroups[i]
             local ciStyleKey = _AC.FixedIconStyleKey(barKey, g.sid)
-            AK.styles[ciStyleKey] = _AC.BuildStyle(bd, g.ci)
-            ciStyles[ciStyleKey] = g.ci
+            AK.styles[ciStyleKey] = _AC.BuildStyle(bd, g.e.ci, g.e.look)
+            ciStyles[ciStyleKey] = g.e
             local gKey = "ci:" .. g.sid
             AK.AddGroupToContainer(container, {
                 key = gKey,
@@ -767,7 +927,8 @@ function _AC.Build(rec, barKey, bd, sids, sig, cis)
         local layout = {
             elementWidth = st and st.width, elementHeight = st and st.height,
             elementSpacing = gapPx, lineSpacing = gapPx,
-            groupSpacing = gapPx, groupLineSpacing = gapPx,
+            -- The flow already trails each icon with elementSpacing.
+            groupSpacing = 0, groupLineSpacing = gapPx,
         }
         for i = 1, #groupKeys do
             container:SetAuraGroupLayout(groupKeys[i], layout)
@@ -976,19 +1137,21 @@ function ns.UpdateCustomBuffAuraTracking()
                     local barFrame = cdmBarFrames[bd.key]
                     if barFrame then barFrame._blizzCache = nil; barFrame._prevVisibleCount = nil end
                 end
-                local list = sd and sd.assignedSpells
-                local tags = sd and sd.customSpellIDs
+                local own = ns.CDMOwnBuffs and bd.barType == "buffs"
+                local list = own and ns.CDMOwnBuffList(bd.key) or (sd and sd.assignedSpells)
+                local tags = own and ns.CDM_ALL_TAGS or (sd and sd.customSpellIDs)
                 -- A buff bar that keeps every slot draws its aura customs in
                 -- their places in the order instead (kept slots,
                 -- EUI_CDM_AuraIcons.lua): no strip, so its container is let go
                 -- below like a bar with none.
-                if tags and ns.CDM_KeptAuraFrame and ns.CdmBuffBarKeepsSlots(bd) then tags = nil end
+                if tags and not own and ns.CDM_KeptAuraFrame and ns.CdmBuffBarKeepsSlots(bd) then tags = nil end
                 if list and tags then
-                    local durs = sd.spellDurations
+                    local durs = sd and sd.spellDurations
                     local sids
                     for _, sid in ipairs(list) do
                         if type(sid) == "number" and sid > 0 and tags[sid]
-                           and (not durs or (durs[sid] or 0) <= 0) then
+                           and (not durs or (durs[sid] or 0) <= 0)
+                           and not (own and ns.CDMOwnBuffKept(bd, sid, sd)) then
                             sids = sids or {}
                             sids[#sids + 1] = sid
                         end
@@ -1001,14 +1164,18 @@ function ns.UpdateCustomBuffAuraTracking()
                         -- once anyone has set one (monotonic gate); everyone else
                         -- keeps the exact signature they had and pays nothing for it.
                         local cis, ciSig
-                        if ns._cdmAnyCustomIcon then
+                        if ns._cdmAnyCustomIcon or own then
                             for i = 1, #sids do
                                 local sid = sids[i]
-                                local ss = ResolveSpellSettings(nil, sid, sd, bd.key)
+                                local ss = own and _AC.SpellSettings(sid, sd, bd.key)
+                                    or ResolveSpellSettings(nil, sid, sd, bd.key)
                                 local ci = ss and ss.customIcon
-                                if type(ci) == "number" and ci > 0 then
+                                if not (type(ci) == "number" and ci > 0) then ci = nil end
+                                local look, lookSig
+                                if own then look, lookSig = _AC.SpellLook(ss) end
+                                if ci or look then
                                     cis = cis or {}
-                                    cis[sid] = ci
+                                    cis[sid] = { ci = ci, look = look, lookSig = lookSig }
                                     ciSig = (ciSig or "|ci") .. ":" .. sid
                                 end
                             end
@@ -1119,8 +1286,8 @@ function ns.RefreshAuraCustomStyle(barKey)
     if AK.RestyleSoon then AK.RestyleSoon(styleKey) end
     -- Custom Icon groups carry the same appearance under their own style keys.
     if rec.ciStyles then
-        for ciStyleKey, ci in pairs(rec.ciStyles) do
-            AK.styles[ciStyleKey] = _AC.BuildStyle(bd, ci)
+        for ciStyleKey, e in pairs(rec.ciStyles) do
+            AK.styles[ciStyleKey] = _AC.BuildStyle(bd, e.ci, e.look)
             if AK.RestyleSoon then AK.RestyleSoon(ciStyleKey) end
         end
     end

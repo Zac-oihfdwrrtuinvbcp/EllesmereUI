@@ -213,7 +213,10 @@ local function CollectAndReanchor()
                         -------------------------------------------------------
                         --  BUFF PATH: CategorizeFrame + dedup
                         -------------------------------------------------------
-                        local targetBar, displaySID, baseSID = CategorizeFrame(frame, defaultBarKey)
+                        local targetBar, displaySID, baseSID
+                        if not ns.CDMOwnBuffs then
+                            targetBar, displaySID, baseSID = CategorizeFrame(frame, defaultBarKey)
+                        end
                         if targetBar and displaySID and displaySID > 0 then
                             local barSeen = seenSpell[targetBar]
                             if not barSeen then barSeen = {}; seenSpell[targetBar] = barSeen end
@@ -696,10 +699,10 @@ local function CollectAndReanchor()
             if bd.enabled and bd.barType == "buffs" then
                 local injKey = bd.key
                 local sdInj = ns.GetBarSpellData(injKey)
-                local spellList = sdInj and sdInj.assignedSpells
+                local spellList = ns.CDMOwnBuffs and ns.CDMOwnBuffList(injKey) or (sdInj and sdInj.assignedSpells)
                 local durs = sdInj and sdInj.spellDurations
-                local tags = sdInj and sdInj.customSpellIDs
-                local keeps = tags and ns.CDM_KeptAuraFrame and ns.CdmBuffBarKeepsSlots(bd)
+                local tags = ns.CDMOwnBuffs and ns.CDM_ALL_TAGS or (sdInj and sdInj.customSpellIDs)
+                local keeps = tags and ns.CDM_KeptAuraFrame and (ns.CDMOwnBuffs or ns.CdmBuffBarKeepsSlots(bd))
                 if spellList and (durs or keeps) then
                     -- The bar reserves a slot for an INACTIVE preset when Always
                     -- Show Buffs or Keep Buffs in Same Place is on, exactly like an
@@ -772,7 +775,8 @@ local function CollectAndReanchor()
                                     AcquireEntry(ph, sid, sid, ph.layoutIndex)
                             end
                         elseif keeps and type(sid) == "number" and sid > 0 and tags[sid]
-                           and not ns._cdmSpecRebuildStale then
+                           and not ns._cdmSpecRebuildStale
+                           and (not ns.CDMOwnBuffs or ns.CDMOwnBuffKept(bd, sid, sdInj)) then
                             -- Kept slot: a placeholder of the custom's own (greyed
                             -- or drawn invisible by the existing passes, like an
                             -- inactive Blizzard buff's), keyed "s"..sid by the sort,
@@ -2339,7 +2343,7 @@ local function CollectAndReanchor()
                         frame.Cooldown:SetDrawSwipe(false)
                     end
                 end
-            elseif vf == buffViewer then
+            elseif vf == buffViewer and not ns.CDMOwnBuffs then
                 -- Buff icon frame: only disable swipe, touch nothing else
                 if frame.Cooldown and frame.Cooldown.SetDrawSwipe then
                     frame.Cooldown:SetDrawSwipe(false)
@@ -2411,6 +2415,8 @@ local function CollectAndReanchor()
     -- Our aura icons level their slots on the frames this pass placed
     -- (EUI_CDM_AuraIcons.lua).
     if ns.CDM_AuraIconsPlaced then ns.CDM_AuraIconsPlaced() end
+    -- Own buff bars: the strips follow the lists this pass read (signature-gated).
+    if ns.CDMOwnBuffs and ns.UpdateCustomBuffAuraTracking then ns.UpdateCustomBuffAuraTracking() end
     -- WoW Forever: buff icons Blizzard draws without a timer
     -- (EUI_CDM_ForeverLinkedAura.lua).
     if ns.CDM_LinkedAuraPlaced then ns.CDM_LinkedAuraPlaced() end

@@ -620,6 +620,8 @@ do
     end
 
     -- Attach or clear the resolved formatter on one Cooldown widget. Touches the widget only on a managed-state change, and never one it never managed.
+    ns.ThresholdFormatterFor = FormatterFor
+
     function ns.ApplyThresholdFormatter(cd, ss)
         if not (cd and cd.SetCountdownFormatter) then return end
         local f = FormatterFor(ss)

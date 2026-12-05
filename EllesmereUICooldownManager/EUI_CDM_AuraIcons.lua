@@ -129,8 +129,15 @@ end
 
 -- The slot's look: the bar's custom-aura look, cut for the host's size. E.ci:
 -- a kept slot's Custom Icon (a file ID), drawn in place of the aura's icon.
+-- ns.CDMOwnBuffs: a kept slot's per-spell display values (E.look).
+local function KeptLook(E, barKey)
+    if not (ns.CDMOwnBuffs and E.identKey and _AC.SpellSettings) then return end
+    local ss = _AC.SpellSettings(E.provider.tip, ns.GetBarSpellData(barKey), barKey)
+    E.look, E.lookSig = _AC.SpellLook(ss)
+end
+
 local function HostStyle(E, bd)
-    local style = _AC.BuildStyle(bd, E.ci)
+    local style = _AC.BuildStyle(bd, E.ci, E.look)
     local w, h = HostSize(E)
     if w then
         style.width, style.height = w, h
@@ -146,11 +153,13 @@ local function StyleSig(E, bd)
     return _AC.StyleSig(bd) .. "|" .. tostring(bd.iconSize or 36) .. "|"
         .. tostring(w) .. "x" .. tostring(h)
         .. (E.ci and ("|ci" .. E.ci) or "")
+        .. (E.lookSig and E.lookSig ~= "" and ("|lk" .. E.lookSig) or "")
 end
 
 local function Restyle(E, barKey)
     local bd = barDataByKey[barKey]
     if not bd then return end
+    KeptLook(E, barKey)
     local sig = StyleSig(E, bd)
     if E.styleBar == barKey and E.styleSig == sig then return end
     local AK = EllesmereUI.AuraKit
@@ -174,6 +183,7 @@ end
 local function Build(E, include, sig)
     local bd = E.hostBar and barDataByKey[E.hostBar]
     if not bd then return end
+    KeptLook(E, E.hostBar)
     local AK = EllesmereUI.AuraKit
     AK.styles[E.styleKey] = HostStyle(E, bd)
     E.styleBar, E.styleSig = E.hostBar, StyleSig(E, bd)
@@ -515,8 +525,9 @@ function ns.CDM_KeptAuraFrame(barKey, sid, sd)
     -- A per-spell Custom Icon draws in place of the aura's own icon, as in the
     -- strip. Resolved only once anyone has set one.
     local ci
-    if ns._cdmAnyCustomIcon and ResolveSpellSettings then
-        local ss = ResolveSpellSettings(nil, sid, sd, barKey)
+    if (ns._cdmAnyCustomIcon or ns.CDMOwnBuffs) and ResolveSpellSettings then
+        local ss = ns.CDMOwnBuffs and _AC.SpellSettings(sid, sd, barKey)
+            or ResolveSpellSettings(nil, sid, sd, barKey)
         ci = ss and ss.customIcon
         if not (type(ci) == "number" and ci > 0) then ci = nil end
     end
@@ -544,7 +555,7 @@ function ns.CDM_KeptAuraFrame(barKey, sid, sd)
     Listen(true)
     local ciChanged = E.ci ~= ci
     E.ci = ci
-    if (not E.container or E.dirty) and not E.queued then
+    if (not E.container or E.dirty or ns.CDMOwnBuffs) and not E.queued then
         E.dirty = nil
         local include, sig = E.provider.Include()
         if not E.container or sig ~= E.sig then
@@ -556,7 +567,7 @@ function ns.CDM_KeptAuraFrame(barKey, sid, sd)
             end, "cdm:keptaura")
         end
     end
-    if E.container and (ciChanged or E.styleBar ~= barKey) then Restyle(E, barKey) end
+    if E.container and (ciChanged or E.styleBar ~= barKey or ns.CDMOwnBuffs) then Restyle(E, barKey) end
     Due(E)
     return ph
 end
@@ -606,6 +617,7 @@ end
 
 -- RefreshCDMIconAppearance: the slots on this bar take its new look.
 function ns.CDM_AuraIconsRestyle(barKey)
+    if ns.CDMOwnBuffs and ns.UpdateCustomBuffAuraTracking then ns.UpdateCustomBuffAuraTracking() end
     for _, E in pairs(entries) do
         if E.container and E.hostBar == barKey then
             Restyle(E, barKey)

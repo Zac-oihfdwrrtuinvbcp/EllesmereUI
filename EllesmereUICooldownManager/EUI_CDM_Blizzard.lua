@@ -42,10 +42,11 @@ local BLIZZ_CDM_FRAMES_SECONDARY = {
 -- Essential/Utility when our own frames draw their cooldowns.
 local function IsParkedViewer(frameName)
     if frameName == BLIZZ_CDM_FRAMES_SECONDARY.buffs then return true end
+    if frameName == BLIZZ_CDM_FRAMES.buffs then return ns.CDMOwnBuffs == true end
     return ns.CDMOwnCooldowns == true
         and (frameName == BLIZZ_CDM_FRAMES.cooldowns or frameName == BLIZZ_CDM_FRAMES.utility)
 end
-local PARKABLE_VIEWERS = { BLIZZ_CDM_FRAMES_SECONDARY.buffs, BLIZZ_CDM_FRAMES.cooldowns, BLIZZ_CDM_FRAMES.utility }
+local PARKABLE_VIEWERS = { BLIZZ_CDM_FRAMES_SECONDARY.buffs, BLIZZ_CDM_FRAMES.cooldowns, BLIZZ_CDM_FRAMES.utility, BLIZZ_CDM_FRAMES.buffs }
 
 function ns.ReparkHiddenViewers()
     for i = 1, #PARKABLE_VIEWERS do

@@ -261,6 +261,10 @@ do
     -- Tracking Bars drawn by engine twins (EllesmereUICdmTbbDecimals.lua);
     -- never paired with Blizzard's bar viewer frames.
     ns.CDMOwnTrackingBars = true
+    -- Buff bars drawn as custom buff spell IDs (aura strip or kept slots);
+    -- Blizzard's buff icon viewer stays parked and is never claimed.
+    ns.CDMOwnBuffs = true
+    ns.CDM_ALL_TAGS = setmetatable({}, { __index = function() return true end })
     function ns.CDMItemsLocked()
         if not restrictable then return false end
         return C_Secrets.ShouldCooldownsBeSecret() or C_Secrets.ShouldAurasBeSecret()
