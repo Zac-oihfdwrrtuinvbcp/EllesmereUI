@@ -222,20 +222,29 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                 end
 
-                -- offline bank. account-wide, like the data it saves
                 local Offline = BagsNS and BagsNS.Offline
                 if Offline then
                     _, h = W:SectionHeader(parent, "OFFLINE BANK", y); y = y - h
                     _, h = W:DualRow(parent, y,
-                        { type="toggle", text="Offline Bank",
-                          tooltip=EllesmereUI.IS_FOREVER
-                              and "Saves each character's bags and bank for viewing anywhere. Applies to all characters."
-                              or "Saves each character's bags, bank and the warband bank for viewing anywhere. Applies to all characters.",
-                          getValue=function() return Offline.Enabled() end,
-                          setValue=function(v) Offline.Set("bagOfflineBank", v) end },
-                        -- The item counts in tooltips that read the same saved inventories
-                        -- are switched in Blizzard Skins+ > Tooltips & Menus > Tooltip Extras.
-                        EllesmereUI.BlankRowCfg()
+                        { type="dropdown", text="Default Selected Bank",
+                          values = { all="All Items", onebag="OneBag", multibag="MultiBag" },
+                          order = { "all", "onebag", "multibag" },
+                          disabled=function() return not Offline.Enabled() end,
+                          disabledTooltip="Enable Syndicator Compatibility on the Bags page.",
+                          getValue=function() return db.profile.bagOfflineBankType or "all" end,
+                          setValue=function(v)
+                              db.profile.bagOfflineBankType = v
+                              Offline.SyncButton()
+                              EllesmereUI:RefreshPage()
+                          end },
+                        { type="toggle", text="Show Empty Slots",
+                          tooltip="Show empty slots in their saved positions in OneBag and MultiBag.",
+                          disabled=function() return not Offline.Enabled() or (db.profile.bagOfflineBankType or "all") == "all" end,
+                          getValue=function() return db.profile.bagOfflineBankShowEmpty == true end,
+                          setValue=function(v)
+                              db.profile.bagOfflineBankShowEmpty = v
+                              Offline.SyncButton()
+                          end }
                     ); y = y - h
                 end
 
@@ -296,6 +305,27 @@ initFrame:SetScript("OnEvent", function(self)
                 return BagDisplayValue() == "list" and BagsNS.BankDisplayMode(db.profile) == "list"
             end
             local NO_SLOT_GRID = "This option requires the Grid or Compact display in the bags or the bank"
+
+            -- syndicator compatibility: other characters' bags and banks come from
+            -- the Syndicator addon, so the toggle is greyed out without it. account-wide
+            local Offline = BagsNS and BagsNS.Offline
+            if Offline then
+                _, h = W:SectionHeader(parent, "SYNDICATOR", y); y = y - h
+                _, h = W:DualRow(parent, y,
+                    { type="toggle", text="Syndicator Compatibility",
+                      tooltip=EllesmereUI.IS_FOREVER
+                          and "Shows your other characters' bags, bank and currencies from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank, from anywhere. Applies to all characters."
+                          or "Shows your other characters' bags, bank and currencies, and the warband bank, from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank or the warband bank, from anywhere. Applies to all characters.",
+                      disabled=function() return not Offline.Available() end,
+                      disabledTooltip="Requires the Syndicator addon.",
+                      getValue=function() return Offline.Enabled() end,
+                      setValue=function(v)
+                          if v and not db.profile.bagOfflineBankType then db.profile.bagOfflineBankType = "multibag" end
+                          Offline.Set("bagOfflineBank", v)
+                      end },
+                    EllesmereUI.BlankRowCfg()
+                ); y = y - h
+            end
 
             ---------------------------------------------------------------------------
             --  LAYOUT
@@ -1214,7 +1244,9 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="label", text="Top Bar Icons",
                   tooltip="The Junk Icon is the Junk Marker." },
                 { type="toggle", text="Gold Tracking and History",
-                  tooltip="Shows gold from all your characters on hover.",
+                  tooltip="Shows the gold of all your characters on hover, from Syndicator.",
+                  disabled=function() return not EllesmereUI.GetGoldLedger().Available() end,
+                  disabledTooltip="Requires the Syndicator addon.",
                   getValue=function() return EllesmereUI.GetGoldLedger().IsTracking() end,
                   setValue=function(v)
                       EllesmereUI.GetGoldLedger().SetTracking(v)
@@ -1233,6 +1265,8 @@ initFrame:SetScript("OnEvent", function(self)
                         { key = "bagShowSortIcon", label = "Sort" },
                     }
                     if EllesmereUI.IS_FOREVER then
+                        -- Protected Items: WoW Forever only (EllesmereUIBags_Protect.lua)
+                        table.insert(TOP_BAR_ICONS, 3, { key = "bagShowProtectIcon", label = "Protect" })
                         TOP_BAR_ICONS[#TOP_BAR_ICONS + 1] = { key = "bagShowKeyringIcon", label = "Keyring" }
                     end
                     local iconsDD, iconsDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
@@ -1242,10 +1276,11 @@ initFrame:SetScript("OnEvent", function(self)
                             db.profile[key] = v and true or false
                             local bags = _G.EUI_Bags
                             if bags and bags.SyncHeaderIcons then
-                                if key == "bagShowJunkIcon" then
+                                if key == "bagShowJunkIcon" or key == "bagShowProtectIcon" then
                                     -- The Junk category exists only while the Junk Marker is
-                                    -- on: rebuild the categories and re-resolve the selected
-                                    -- view by stable key
+                                    -- on, and a protected grey leaves it only while Protected
+                                    -- Items is on: rebuild the categories and re-resolve the
+                                    -- selected view by stable key
                                     bags.InvalidateSetCategories()
                                     bags:SyncHeaderIcons()
                                     bags:RefreshInventory()
@@ -1557,14 +1592,14 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.bagPinsPerCharacter = nil
                 EllesmereUIDB.bagItemAssignments = nil
                 EllesmereUIDB.bagJunkPrev = nil
+                EllesmereUIDB.bagCategoriesPerCharacter = nil
+                EllesmereUI.ClearCharField("bagItemAssign")
                 -- Legacy gold stores: they stay on disk until a gold module loads and absorbs them.
                 EllesmereUIDB.characterGold = nil
                 EllesmereUIDB.dataBarsGold = nil
                 EllesmereUIDB.warbandGold = nil
                 EllesmereUI.ClearCharField("bagCurrency")
-                -- offline bank: its switches and every saved inventory (the tooltip
-                -- counts' row stands on the Blizzard Skins+ page; the saved
-                -- inventories they read are this module's, so this reset ends them too)
+                -- syndicator compatibility (bagTooltipCounts: the old tooltip item counts)
                 EllesmereUIDB.bagOfflineBank = nil
                 EllesmereUIDB.bagTooltipCounts = nil
                 -- auto deposit/withdraw
@@ -1574,11 +1609,7 @@ initFrame:SetScript("OnEvent", function(self)
             end
             local bagsNS = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUIBags"]
             local Offline = bagsNS and bagsNS.Offline
-            if Offline then
-                Offline.Wipe()
-                Offline.Sync()
-                Offline.SyncButton()
-            end
+            if Offline then Offline.SyncButton() end
             if bagsNS and bagsNS.AutoGold then bagsNS.AutoGold.Sync() end
             EllesmereUI:InvalidatePageCache()
         end,
