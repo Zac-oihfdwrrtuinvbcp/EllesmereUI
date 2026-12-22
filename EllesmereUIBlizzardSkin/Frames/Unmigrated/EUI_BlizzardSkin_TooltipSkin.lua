@@ -175,6 +175,14 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     local _ringOpts = { roots = {} }
     local _noTextures = {}
     local _roundedOwners = setmetatable({}, { __mode = "k" })  -- owner -> its border frame
+    -- A rounded ring is fitted to its frame's size at the pass (a Glow /
+    -- Shadow ring caps its corners at half its short side), and a popup is
+    -- often styled before Blizzard sizes it to its text: the ring kept the
+    -- corners of the small frame, nearly square around the rounded body. Its
+    -- frame (ours, hooked once) fits it again when it changes size, only when
+    -- the corners change at the new size (nothing while it is not rounded).
+    local _ringHooked = setmetatable({}, { __mode = "k" })
+    local function _ringResized(border) EllesmereUI.RoundedResized(border) end
     local function _roundConfiguredBorder(owner, prefix, textures, radius, bodyAlways)
         if not owner then return end
         local db = EllesmereUIDB or {}
@@ -191,6 +199,10 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 _ringOpts.border, _ringOpts.style, _ringOpts.textures = border, style, _noTextures
                 EllesmereUI.RoundCorners(border, radius, _ringOpts)
                 _ringOpts.border = nil
+                if not _ringHooked[border] then
+                    _ringHooked[border] = true
+                    border:HookScript("OnSizeChanged", _ringResized)
+                end
             else
                 -- a style picked since that does not round: its ring square again
                 EllesmereUI.RoundCorners(border, 0)
@@ -350,6 +362,11 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- Unified user-customizable background (shared with EUI custom tooltips via GetTooltipBg); re-applied each call so a settings change shows immediately.
         GetFFD(tt).bg:SetColorTexture(EllesmereUI.GetTooltipBg())
         GetFFD(tt).bg:Show()
+        -- The clicked-link tooltip's close button wears the window skins' X (once per button, the engine's
+        -- frame data). The engine file loads after this one: looked up at call time.
+        if tt.CloseButton and ns.WSkin and ns.WSkin.CloseButton then
+            ns.WSkin.CloseButton(tt.CloseButton)
+        end
         -- Border size/color (Blizz UI Enhanced > Blizzard Tooltip > Border), same reapply-every-call pattern; size 0 hides the border.
         local _, _, _, _, legacySize = EllesmereUI.GetTooltipBorder()
         if _ttRound(tt, legacySize) then
