@@ -847,14 +847,14 @@ function EllesmereUI.SetFontFamily(fs, path, size, flags, shadow)
         fs:SetFontObject(fam)
         return
     end
-    -- The getters may hand back secret values (a text color set from secret
-    -- data), so they are tested with type() only and passed straight back.
+    -- The getters may hand back secret values. A secret color cannot be written
+    -- back: the string keeps the family's until its owner next paints it.
     local justifyH, justifyV = fs:GetJustifyH(), fs:GetJustifyV()
     local r, g, b, a = fs:GetTextColor()
     fs:SetFontObject(fam)
     if type(justifyH) == "string" then fs:SetJustifyH(justifyH) end
     if type(justifyV) == "string" then fs:SetJustifyV(justifyV) end
-    if type(r) == "number" then fs:SetTextColor(r, g, b, a) end
+    if type(r) == "number" and not issecretvalue(r) then fs:SetTextColor(r, g, b, a) end
 end
 
 -- True when a font object is a family: its roman and russian alphabets have
