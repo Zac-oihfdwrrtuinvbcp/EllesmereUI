@@ -119,9 +119,9 @@ local function ZoneShouldBeLogged()
     end
 
     if GetTrigger(c, "log5pp") then
-        local isMythicDungeon = (diff == 23 or diff == 8)  -- 23=Keystone, 8=Mythic
+        if diff == 8 then return true end  -- active keystone: any dungeon
         local isRetailDungeon = mapID >= RETAIL_DUNGEON_THRESHOLD or LEGACY_DUNGEON_IDS[mapID]
-        if isMythicDungeon and isRetailDungeon then return true end
+        if diff == 23 and isRetailDungeon then return true end  -- Mythic without a key
     end
 
     if GetTrigger(c, "logScenario") and zoneType == "scenario"
