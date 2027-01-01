@@ -784,7 +784,7 @@ function ns.GetTrackedBarSpells(includeUntalented)
     end
 
     local viewer = _G["BuffBarCooldownViewer"]
-    if viewer and viewer.itemFramePool then
+    if viewer and viewer.itemFramePool and not ns.CDMItemsLocked() then
         for frame in viewer.itemFramePool:EnumerateActive() do
             if frame:IsShown() or frame.cooldownInfo then
                 local sid = GetCanonical and GetCanonical(frame)
@@ -881,7 +881,7 @@ local function AutoAddReady()
     if not (ECME and ECME.db) then return nil end
     local p = ECME.db.profile
     if p.cdmBars and p.cdmBars.useBlizzardBuffBars then return nil end
-    if InCombatLockdown() then return nil end
+    if InCombatLockdown() or ns.CDMItemsLocked() then return nil end
     return ns.GetTrackedBuffBars()
 end
 
