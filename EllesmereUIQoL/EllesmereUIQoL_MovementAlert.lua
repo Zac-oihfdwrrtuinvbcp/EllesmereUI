@@ -194,20 +194,30 @@ end
 -- do at all: IsLockoutWindow refuses a secret and lets it through, so in instanced
 -- content the lockout reached the display with a number on it. Hand the comparison
 -- to the engine instead, with the curve trick the charge-visibility path already
--- uses: a step curve is 0 below the threshold and 1 above, the duration object
--- evaluates it in C, and the result drives alpha. Never read the result, only feed it.
+-- uses: a step curve's alpha is 0 below the threshold and 1 above, evaluated in C
+-- from the duration's total. Never read the result, only feed it.
+-- A color curve: SetAlpha takes a secret only with the Color capability, which a
+-- number curve's result (EvaluateTotalDuration's included) lacks.
+local function NewStepAlphaCurve(threshold)
+    if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and Enum and Enum.LuaCurveType) then
+        return false
+    end
+    local c = C_CurveUtil.CreateColorCurve()
+    c:SetType(Enum.LuaCurveType.Step)
+    c:AddPoint(0, CreateColor(1, 1, 1, 0))
+    c:AddPoint(threshold, CreateColor(1, 1, 1, 1))
+    return c
+end
+
+local function TotalDurationAlpha(duration, curve)
+    return curve:Evaluate(duration:GetTotalDuration(1)).a
+end
+
 local lockoutAlphaCurve = nil   -- nil = not built, false = API unavailable
 local function GetLockoutAlphaCurve()
     if lockoutAlphaCurve == nil then
-        if C_CurveUtil and C_CurveUtil.CreateCurve and Enum and Enum.LuaCurveType then
-            local c = C_CurveUtil.CreateCurve()
-            c:SetType(Enum.LuaCurveType.Step)
-            c:AddPoint(0, 0)                   -- cross-ability lockout: hide
-            c:AddPoint(MIN_REAL_COOLDOWN, 1)   -- the ability's own cooldown: show
-            lockoutAlphaCurve = c
-        else
-            lockoutAlphaCurve = false
-        end
+        -- Below: cross-ability lockout, hide. Above: the ability's own cooldown.
+        lockoutAlphaCurve = NewStepAlphaCurve(MIN_REAL_COOLDOWN)
     end
     return lockoutAlphaCurve or nil
 end
@@ -216,12 +226,12 @@ end
 -- the longer of the two, so a user-added spell with a genuine 1-2s cooldown still
 -- tracks normally -- the same condition IsLockoutWindow applies.
 local function LockoutAlpha(entry, duration)
-    if not duration or not duration.EvaluateTotalDuration then return 1 end
+    if not duration or not duration.GetTotalDuration then return 1 end
     local base = ResolveBaseDuration(entry)
     if type(base) ~= "number" or base <= MIN_REAL_COOLDOWN then return 1 end
     local curve = GetLockoutAlphaCurve()
     if not curve then return 1 end
-    return duration:EvaluateTotalDuration(curve, 1) or 1
+    return TotalDurationAlpha(duration, curve)
 end
 
 -------------------------------------------------------------------------------
@@ -1709,15 +1719,9 @@ end
 local chargeAlphaCurve = nil   -- nil = not built, false = API unavailable
 local function GetChargeAlphaCurve()
     if chargeAlphaCurve == nil then
-        if C_CurveUtil and C_CurveUtil.CreateCurve and Enum and Enum.LuaCurveType then
-            local c = C_CurveUtil.CreateCurve()
-            c:SetType(Enum.LuaCurveType.Step)
-            c:AddPoint(0, 0)     -- GCD-length cooldown: a charge is banked -> hide
-            c:AddPoint(1.6, 1)   -- real recharge: out of charges -> show
-            chargeAlphaCurve = c
-        else
-            chargeAlphaCurve = false
-        end
+        -- Below: GCD-length cooldown, a charge is banked -> hide.
+        -- Above: real recharge, out of charges -> show.
+        chargeAlphaCurve = NewStepAlphaCurve(1.6)
     end
     return chargeAlphaCurve or nil
 end
@@ -1745,10 +1749,9 @@ local function ApplyChargeVisibility(slot, spellId, chargeInfo, entry, duration)
     -- Asking the API to skip the GCD would change that signal's class and show
     -- the alert while a charge is still banked.
     local durObj = C_Spell.GetSpellCooldownDuration and C_Spell.GetSpellCooldownDuration(spellId)
-    if curve and durObj and durObj.EvaluateTotalDuration then
-        -- Result may be SECRET: never compare it. SetAlpha accepts secrets, and
-        -- "or 1" on a secret number is safe (a secret is always truthy).
-        slot:SetAlpha(durObj:EvaluateTotalDuration(curve, 1) or 1)
+    if curve and durObj and durObj.GetTotalDuration then
+        -- Result may be SECRET: never compare it.
+        slot:SetAlpha(TotalDurationAlpha(durObj, curve))
     else
         slot:SetAlpha(1)
     end

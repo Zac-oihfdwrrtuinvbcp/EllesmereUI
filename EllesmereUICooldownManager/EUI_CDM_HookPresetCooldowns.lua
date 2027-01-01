@@ -473,7 +473,7 @@ end
 -- spell (CacheChargeValues), with no opt-in: a spell with more than one charge
 -- shows its charges, 0 included (maxCharges never secret; SetText takes a
 -- secret count), and the bar's Hide Text at 0 Stacks hides the 0 as on a
--- tracked spell: the count is the alpha (clamped by the engine, a secret count
+-- tracked spell: TruncateWhenZero gives an empty string at 0 (a secret count
 -- allowed), never compared. Any other spell shows its cast (use) count only
 -- above 0: a plain count is compared, a secret one (cooldowns restricted) goes
 -- through TruncateWhenZero, a display string that is empty at 0 and is never
@@ -496,14 +496,14 @@ ns.PaintCustomSpellCount = function(f, sid)
     local ci = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
     if ci and (ci.maxCharges or 0) > 1 then
         local fs = CustomCountText(f)
-        fs:SetText(ci.currentCharges)
         local fc = _ecmeFC[f]
         local bd = fc and fc.barKey and barDataByKey[fc.barKey]
         if bd and bd.hideZeroChargeText then
-            fs:SetAlpha(ci.currentCharges)
+            fs:SetText(C_StringUtil.TruncateWhenZero(ci.currentCharges))
         else
-            fs:SetAlpha(1)
+            fs:SetText(ci.currentCharges)
         end
+        fs:SetAlpha(1)
         if not fs:IsShown() then fs:Show() end
         return
     end
